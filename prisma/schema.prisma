@@ -1,0 +1,13 @@
+// docpipe — schema Prisma.
+// Por enquanto só o "cano": datasource + generator, sem modelos.
+// Os modelos (Document, ExtractionResult, Review, ...) entram na etapa 2,
+// junto com a primeira migration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}

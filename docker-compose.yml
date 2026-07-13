@@ -1,0 +1,64 @@
+# Infra local do docpipe. Sobe só as dependências (Postgres, RabbitMQ, MinIO).
+# A API e o worker rodam localmente (pnpm start:dev / start:worker:dev) na v1.
+# `docker compose up -d` e pronto.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: docpipe-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: docpipe
+      POSTGRES_PASSWORD: docpipe
+      POSTGRES_DB: docpipe
+    ports:
+      # Porta do host parametrizável: se já houver um Postgres local na 5432,
+      # defina POSTGRES_PORT no .env (ex.: 5433) — o DATABASE_URL deve casar.
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U docpipe -d docpipe']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: docpipe-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: docpipe
+      RABBITMQ_DEFAULT_PASS: docpipe
+    ports:
+      - '5672:5672' # AMQP
+      - '15672:15672' # painel de gerenciamento (http://localhost:15672)
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: docpipe-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: docpipe
+      MINIO_ROOT_PASSWORD: docpipe123
+    ports:
+      - '9000:9000' # API S3
+      - '9001:9001' # console (http://localhost:9001)
+    volumes:
+      - miniodata:/data
+    # Sem healthcheck: a imagem minio/minio (UBI micro) não traz curl/wget/mc,
+    # então qualquer teste embutido daria "unhealthy" falso. A app não usa
+    # depends_on aqui (roda local), então não faz falta na v1.
+
+volumes:
+  pgdata:
+  rabbitmqdata:
+  miniodata:

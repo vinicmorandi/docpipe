@@ -1,0 +1,7 @@
+# pnpm 11 lê as settings daqui (não mais do campo "pnpm" do package.json).
+# Aprova os build scripts do Prisma; recusa o telemetria do Scarf.
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  prisma: true
+  '@scarf/scarf': false
