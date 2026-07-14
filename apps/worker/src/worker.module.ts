@@ -1,12 +1,15 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from '@app/prisma';
+import { QueueModule } from '@app/queue';
+import { DocumentsConsumer } from './documents.consumer';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
-    // O pipeline (classificação → extração → validação → persistência) entra na etapa 2.
+    QueueModule,
   ],
+  providers: [DocumentsConsumer],
 })
 export class WorkerModule {}

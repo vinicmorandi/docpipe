@@ -20,6 +20,8 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "paths": {
+      "@app/contracts": ["libs/contracts/src"],
+      "@app/contracts/*": ["libs/contracts/src/*"],
       "@app/prisma": ["libs/prisma/src"],
       "@app/prisma/*": ["libs/prisma/src/*"],
       "@app/queue": ["libs/queue/src"],

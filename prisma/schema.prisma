@@ -1,7 +1,6 @@
 // docpipe — schema Prisma.
-// Por enquanto só o "cano": datasource + generator, sem modelos.
-// Os modelos (Document, ExtractionResult, Review, ...) entram na etapa 2,
-// junto com a primeira migration.
+// Etapa 1: modelo Document (upload → fila → status consultável).
+// ExtractionResult/Review entram nas etapas 2–3, junto com o pipeline.
 
 generator client {
   provider = "prisma-client-js"
@@ -10,4 +9,27 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum DocumentStatus {
+  QUEUED
+  PROCESSING
+  DONE
+  FAILED
+}
+
+model Document {
+  id         String         @id @default(uuid())
+  fileName   String         @map("file_name")
+  mimeType   String         @map("mime_type")
+  sizeBytes  Int            @map("size_bytes")
+  /// Hash do conteúdo — chave de idempotência (mesmo doc não processa 2x).
+  sha256     String         @unique
+  /// Chave do objeto no MinIO/S3.
+  storageKey String         @map("storage_key")
+  status     DocumentStatus @default(QUEUED)
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  @@map("documents")
 }

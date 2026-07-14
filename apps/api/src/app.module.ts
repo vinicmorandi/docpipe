@@ -1,13 +1,15 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from '@app/prisma';
+import { DocumentsModule } from './documents/documents.module';
 import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
-    // Módulos de feature (documents, review, metrics) entram a partir da etapa 1.
+    DocumentsModule,
+    // review e metrics entram na etapa 3.
   ],
   controllers: [HealthController],
 })

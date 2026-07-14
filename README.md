@@ -5,7 +5,8 @@ Pipeline de extração de documentos com LLM. Recebe um documento (PDF/imagem),
 expõe tudo via **API documentada** — com fila, revisão humana e testes.
 Produção em miniatura, não um script.
 
-> **Status:** 🚧 setup inicial ("cano" enterrado). Features entram a partir da etapa 1 — ver [Roteiro](#roteiro).
+> **Status:** 🚧 etapa 1 concluída — upload → storage → fila → worker consumindo,
+> com idempotência por hash e API documentada. Pipeline LLM entra na etapa 2 — ver [Roteiro](#roteiro).
 
 <!-- TODO(etapa 4): badge de CI verde
 [![CI](https://github.com/<user>/docpipe/actions/workflows/ci.yml/badge.svg)](https://github.com/<user>/docpipe/actions/workflows/ci.yml)
@@ -71,6 +72,20 @@ Endpoints de infra:
 | RabbitMQ (painel) | http://localhost:15672 — docpipe / docpipe |
 | MinIO (console) | http://localhost:9001 — docpipe / docpipe123 |
 
+## API
+
+Autenticação: header `x-api-key` (valor de `API_KEY` no `.env`).
+
+| Rota | O que faz |
+|---|---|
+| `POST /documents` | Upload (multipart, campo `file`: PDF/JPEG/PNG/WebP até 10 MB) → armazena no MinIO, registra no Postgres e enfileira. Idempotente por sha256: reenviar o mesmo arquivo devolve o registro existente com `deduplicated: true`. |
+| `GET /documents/:id` | Status (`QUEUED → PROCESSING → DONE/FAILED`) e metadados. |
+
+```bash
+curl -H "x-api-key: $API_KEY" -F "file=@nota.pdf" http://localhost:3000/documents
+# → {"id":"…","status":"QUEUED","deduplicated":false,…}
+```
+
 ## Layout do monorepo
 
 ```
@@ -79,9 +94,10 @@ docpipe/
 │  ├─ api/        # HTTP + Swagger
 │  └─ worker/     # consumidor da fila (pipeline)
 ├─ libs/
+│  ├─ contracts/  # schemas zod das mensagens da fila (contrato API ↔ worker)
 │  ├─ prisma/     # PrismaModule/Service
-│  ├─ queue/      # porta do adapter de fila (RabbitMQ → SQS)
-│  └─ storage/    # porta do adapter de storage (MinIO → S3)
+│  ├─ queue/      # adapter de fila atrás de porta (RabbitMQ → SQS)
+│  └─ storage/    # adapter de storage atrás de porta (MinIO → S3)
 ├─ prisma/        # schema + migrations
 ├─ docker-compose.yml
 └─ .github/workflows/ci.yml
@@ -118,7 +134,7 @@ Batching de requisições ao LLM · cache de resultados por hash · DLQ para fal
 | Etapa | Entrega | Status |
 |---|---|---|
 | 0 | Setup: monorepo + Compose + API/worker bootados + Swagger | ✅ |
-| 1 | Upload → S3 → fila | ⬜ |
+| 1 | Upload → S3 → fila (idempotência, API key, worker consumindo, testes unit) | ✅ |
 | 2 | Worker: classificação + extração + Zod + persistência (1 tipo ponta a ponta) | ⬜ |
 | 3 | Outros 2 tipos, retry c/ feedback, confidence/needs_review, review, golden set + eval | ⬜ |
 | 4 | Página de demo, README com GIF, CI verde, deploy (Railway/Fly.io) | ⬜ |

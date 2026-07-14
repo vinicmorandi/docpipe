@@ -8,7 +8,7 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.createApplicationContext(WorkerModule);
   await app.init();
 
-  Logger.log('Worker no ar — consumidor da fila entra na etapa 2', 'Bootstrap');
+  Logger.log('Worker no ar — consumindo a fila de documentos', 'Bootstrap');
 }
 
 void bootstrap();

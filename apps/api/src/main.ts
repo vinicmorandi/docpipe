@@ -9,13 +9,11 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   const config = app.get(ConfigService);
 
-  // A validação de payloads usará Zod (decisão do projeto), via um pipe próprio
-  // que entra junto com os primeiros DTOs na etapa 1.
-
   const swaggerConfig = new DocumentBuilder()
     .setTitle('docpipe')
     .setDescription('Pipeline de extração de documentos com LLM')
     .setVersion('0.0.1')
+    .addApiKey({ type: 'apiKey', name: 'x-api-key', in: 'header' }, 'api-key')
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api', app, document);
