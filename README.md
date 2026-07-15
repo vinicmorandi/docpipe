@@ -5,8 +5,10 @@ Pipeline de extração de documentos com LLM. Recebe um documento (PDF/imagem),
 expõe tudo via **API documentada** — com fila, revisão humana e testes.
 Produção em miniatura, não um script.
 
-> **Status:** 🚧 etapa 1 concluída — upload → storage → fila → worker consumindo,
-> com idempotência por hash e API documentada. Pipeline LLM entra na etapa 2 — ver [Roteiro](#roteiro).
+> **Status:** 🚧 etapa 2 concluída — pipeline LLM funcionando ponta a ponta para
+> recibo/nota fiscal: classificação (enum) → extração (structured output) →
+> validação Zod com **retry com feedback** → persistência com tokens por documento.
+> Currículo/fatura, confidence e review entram na etapa 3 — ver [Roteiro](#roteiro).
 
 <!-- TODO(etapa 4): badge de CI verde
 [![CI](https://github.com/<user>/docpipe/actions/workflows/ci.yml/badge.svg)](https://github.com/<user>/docpipe/actions/workflows/ci.yml)
@@ -51,7 +53,8 @@ docker compose up -d
 pnpm install
 
 # 3. Variáveis de ambiente
-cp .env.example .env   # ajuste OPENAI_API_KEY quando for mexer no worker
+cp .env.example .env   # defina OPENAI_API_KEY — sem ela o worker boota, mas
+                       # todo documento falha com erro explicativo
 
 # 4. Gera o Prisma Client
 pnpm prisma:generate
@@ -79,7 +82,7 @@ Autenticação: header `x-api-key` (valor de `API_KEY` no `.env`).
 | Rota | O que faz |
 |---|---|
 | `POST /documents` | Upload (multipart, campo `file`: PDF/JPEG/PNG/WebP até 10 MB) → armazena no MinIO, registra no Postgres e enfileira. Idempotente por sha256: reenviar o mesmo arquivo devolve o registro existente com `deduplicated: true`. |
-| `GET /documents/:id` | Status (`QUEUED → PROCESSING → DONE/FAILED`) e metadados. |
+| `GET /documents/:id` | Status (`QUEUED → PROCESSING → DONE/FAILED`), tipo classificado, dados extraídos (`extraction.data`), tokens usados e motivo de falha (`error`). |
 
 ```bash
 curl -H "x-api-key: $API_KEY" -F "file=@nota.pdf" http://localhost:3000/documents
@@ -94,7 +97,8 @@ docpipe/
 │  ├─ api/        # HTTP + Swagger
 │  └─ worker/     # consumidor da fila (pipeline)
 ├─ libs/
-│  ├─ contracts/  # schemas zod das mensagens da fila (contrato API ↔ worker)
+│  ├─ contracts/  # schemas zod: mensagens da fila + classificação + extração por tipo
+│  ├─ llm/        # adapter LLM atrás de porta (OpenAI structured outputs)
 │  ├─ prisma/     # PrismaModule/Service
 │  ├─ queue/      # adapter de fila atrás de porta (RabbitMQ → SQS)
 │  └─ storage/    # adapter de storage atrás de porta (MinIO → S3)
@@ -117,13 +121,19 @@ docpipe/
 
 ## Design decisions
 
-<!-- TODO: preencher conforme as features forem entrando (metade do valor do projeto). -->
-
-1. **Saída estruturada + validação + retry** — JSON reprovado no Zod é reenviado com o erro no prompt (1 retry, depois `failed`).
-2. **Idempotência** — hash do arquivo como chave; mesmo doc não processa 2x.
-3. **Custo/observabilidade** — tokens por documento logados; `/metrics` com contagem e custo estimado.
-4. **Confiança** — LLM devolve `confidence` por atributo; abaixo do limiar → `needs_review`.
-5. **Golden set** — 10–15 docs de exemplo + `pnpm eval` comparando com o esperado.
+1. **Saída estruturada + validação + retry** ✅ — o LLM responde sob JSON Schema
+   strict (structured outputs); a resposta ainda passa pelo Zod do tipo
+   (validação semântica: datas ISO, moeda ISO 4217). Reprovou → reenvia **uma**
+   vez com os erros de validação no prompt; reprovou de novo → `FAILED`.
+   Nada de parsear texto solto.
+2. **Idempotência** ✅ — sha256 do arquivo como chave única (com tratamento da
+   corrida P2002); redelivery da fila também é idempotente (doc `DONE` não
+   reprocessa).
+3. **Custo/observabilidade** 🔶 — tokens de prompt/completion somados
+   (classificação + extração) persistidos por documento e logados; endpoint
+   `/metrics` agregado entra na etapa 3.
+4. **Confiança** ⬜ — etapa 3: `confidence` por atributo; abaixo do limiar → `needs_review`.
+5. **Golden set** ⬜ — etapa 3: 10–15 docs de exemplo + `pnpm eval` comparando com o esperado.
 
 ## What I'd do differently at scale
 
@@ -135,7 +145,7 @@ Batching de requisições ao LLM · cache de resultados por hash · DLQ para fal
 |---|---|---|
 | 0 | Setup: monorepo + Compose + API/worker bootados + Swagger | ✅ |
 | 1 | Upload → S3 → fila (idempotência, API key, worker consumindo, testes unit) | ✅ |
-| 2 | Worker: classificação + extração + Zod + persistência (1 tipo ponta a ponta) | ⬜ |
+| 2 | Worker: classificação + extração + Zod + retry c/ feedback + persistência (recibo ponta a ponta) | ✅ |
 | 3 | Outros 2 tipos, retry c/ feedback, confidence/needs_review, review, golden set + eval | ⬜ |
 | 4 | Página de demo, README com GIF, CI verde, deploy (Railway/Fly.io) | ⬜ |
 

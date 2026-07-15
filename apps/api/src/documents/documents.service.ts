@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, Document } from '@prisma/client';
+import { Prisma, Document, ExtractionResult } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '@app/prisma';
 import { QUEUE_PORT, QueuePort } from '@app/queue';
@@ -12,6 +12,10 @@ export interface UploadResult {
   /** true quando o mesmo conteúdo (sha256) já tinha sido enviado antes. */
   deduplicated: boolean;
 }
+
+export type DocumentWithExtraction = Document & {
+  extraction: ExtractionResult | null;
+};
 
 @Injectable()
 export class DocumentsService {
@@ -75,8 +79,11 @@ export class DocumentsService {
     return { document, deduplicated: false };
   }
 
-  async findById(id: string): Promise<Document> {
-    const document = await this.prisma.document.findUnique({ where: { id } });
+  async findById(id: string): Promise<DocumentWithExtraction> {
+    const document = await this.prisma.document.findUnique({
+      where: { id },
+      include: { extraction: true },
+    });
     if (!document) {
       throw new NotFoundException(`Documento ${id} não encontrado`);
     }

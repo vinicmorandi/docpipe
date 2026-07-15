@@ -86,6 +86,7 @@
     "testEnvironment": "node",
     "moduleNameMapper": {
       "^@app/contracts(|/.*)$": "<rootDir>/libs/contracts/src$1",
+      "^@app/llm(|/.*)$": "<rootDir>/libs/llm/src$1",
       "^@app/prisma(|/.*)$": "<rootDir>/libs/prisma/src$1",
       "^@app/queue(|/.*)$": "<rootDir>/libs/queue/src$1",
       "^@app/storage(|/.*)$": "<rootDir>/libs/storage/src$1"

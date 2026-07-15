@@ -18,18 +18,48 @@ enum DocumentStatus {
   FAILED
 }
 
+enum DocumentType {
+  RECEIPT
+  RESUME
+  INVOICE
+  OTHER
+}
+
 model Document {
-  id         String         @id @default(uuid())
-  fileName   String         @map("file_name")
-  mimeType   String         @map("mime_type")
-  sizeBytes  Int            @map("size_bytes")
+  id          String            @id @default(uuid())
+  fileName    String            @map("file_name")
+  mimeType    String            @map("mime_type")
+  sizeBytes   Int               @map("size_bytes")
   /// Hash do conteúdo — chave de idempotência (mesmo doc não processa 2x).
-  sha256     String         @unique
+  sha256      String            @unique
   /// Chave do objeto no MinIO/S3.
-  storageKey String         @map("storage_key")
-  status     DocumentStatus @default(QUEUED)
-  createdAt  DateTime       @default(now()) @map("created_at")
-  updatedAt  DateTime       @updatedAt @map("updated_at")
+  storageKey  String            @map("storage_key")
+  status      DocumentStatus    @default(QUEUED)
+  /// Tipo classificado pelo LLM (null enquanto não processado).
+  type        DocumentType?
+  /// Motivo da falha quando status = FAILED.
+  error       String?
+  processedAt DateTime?         @map("processed_at")
+  extraction  ExtractionResult?
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
 
   @@map("documents")
+}
+
+model ExtractionResult {
+  id               String   @id @default(uuid())
+  documentId       String   @unique @map("document_id")
+  document         Document @relation(fields: [documentId], references: [id])
+  /// JSON extraído pelo LLM, já validado pelo schema Zod do tipo.
+  data             Json
+  /// Modelo usado (custo/observabilidade por documento).
+  model            String
+  promptTokens     Int      @map("prompt_tokens")
+  completionTokens Int      @map("completion_tokens")
+  /// Quantos retries de validação foram necessários (0 = passou de primeira).
+  retries          Int      @default(0)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@map("extraction_results")
 }

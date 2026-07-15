@@ -2,12 +2,12 @@ import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { documentQueuedMessageSchema } from '@app/contracts';
 import { QUEUE_PORT, QueuePort } from '@app/queue';
+import { DocumentProcessorService } from './processing/document-processor.service';
 
 /**
- * Consumidor da fila de documentos. Na etapa 1 só valida o contrato (Zod) e
- * loga — prova que o cano API → fila → worker está inteiro. O pipeline real
- * (classificação → extração → validação → persistência) substitui o corpo do
- * handler na etapa 2.
+ * Consumidor da fila de documentos: valida o contrato (Zod) e entrega ao
+ * pipeline. Falhas de negócio são absorvidas pelo processor (status FAILED);
+ * só mensagem malformada lança → nack sem requeue (ver adapter).
  */
 @Injectable()
 export class DocumentsConsumer implements OnModuleInit {
@@ -16,6 +16,7 @@ export class DocumentsConsumer implements OnModuleInit {
 
   constructor(
     @Inject(QUEUE_PORT) private readonly queue: QueuePort,
+    private readonly processor: DocumentProcessorService,
     config: ConfigService,
   ) {
     this.queueName = config.get<string>('QUEUE_DOCUMENTS', 'documents.process');
@@ -23,12 +24,9 @@ export class DocumentsConsumer implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     await this.queue.consume(this.queueName, async (raw) => {
-      // Mensagem inválida lança ZodError → nack sem requeue (ver adapter).
       const message = documentQueuedMessageSchema.parse(raw);
-      this.logger.log(
-        `Documento recebido da fila: ${message.documentId} — pipeline entra na etapa 2`,
-      );
-      await Promise.resolve();
+      this.logger.log(`Documento recebido da fila: ${message.documentId}`);
+      await this.processor.process(message.documentId);
     });
   }
 }
