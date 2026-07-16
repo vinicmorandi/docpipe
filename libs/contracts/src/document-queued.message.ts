@@ -2,8 +2,7 @@ import { z } from 'zod';
 
 /**
  * Mensagem publicada pela API quando um documento entra na fila.
- * O worker valida com este mesmo schema antes de processar — contrato
- * único dos dois lados do cano.
+ * O worker valida com este mesmo schema antes de processar.
  */
 export const documentQueuedMessageSchema = z.object({
   documentId: z.string().uuid(),

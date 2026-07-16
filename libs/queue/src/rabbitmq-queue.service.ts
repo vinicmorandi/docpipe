@@ -8,10 +8,6 @@ import { ConfigService } from '@nestjs/config';
 import { connect, Channel, ChannelModel, ConsumeMessage } from 'amqplib';
 import { QueuePort } from './queue.port';
 
-/**
- * Adapter RabbitMQ (amqplib). Fica isolado atrás da QueuePort — trocar por SQS
- * é implementar outra classe e ajustar o provider, sem tocar no pipeline.
- */
 @Injectable()
 export class RabbitMqQueueService
   implements QueuePort, OnModuleInit, OnModuleDestroy
@@ -71,8 +67,7 @@ export class RabbitMqQueueService
       await handler(parsed);
       this.channel.ack(msg);
     } catch (error) {
-      // Sem requeue: mensagem inválida/handler quebrado entraria em loop
-      // infinito. DLQ para reprocessamento fica pro "at scale" (README).
+      // Sem requeue: mensagem inválida entraria em loop infinito.
       this.logger.error(
         `Falha ao processar mensagem: ${error instanceof Error ? error.message : String(error)}`,
       );

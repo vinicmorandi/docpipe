@@ -29,8 +29,6 @@ export class ClassifierService {
       schemaName: 'document_classification',
     });
 
-    // Saída é enum fechado via structured output; o parse aqui é cinto de
-    // segurança — se falhar, o processor marca o documento como FAILED.
     const { type } = classificationSchema.parse(response.content);
     return { type, usage: response.usage, model: response.model };
   }

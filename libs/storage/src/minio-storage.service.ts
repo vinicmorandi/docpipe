@@ -3,10 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import * as Minio from 'minio';
 import { StoragePort } from './storage.port';
 
-/**
- * Adapter MinIO (S3-compatible). Em produção, o mesmo contrato aponta pro S3:
- * só muda endpoint/credenciais — nada no pipeline sabe qual storage está atrás.
- */
 @Injectable()
 export class MinioStorageService implements StoragePort, OnModuleInit {
   private readonly logger = new Logger(MinioStorageService.name);

@@ -30,7 +30,7 @@ describe('ClassifierService', () => {
     expect(call.attachment).toBe(attachment);
   });
 
-  it('rejeita conteúdo fora do enum (cinto de segurança)', async () => {
+  it('rejeita conteúdo fora do enum', async () => {
     const llm = {
       completeStructured: jest.fn().mockResolvedValue({
         content: { type: 'nota-fiscal' },

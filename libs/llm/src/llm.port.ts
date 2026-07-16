@@ -30,15 +30,11 @@ export interface LlmStructuredResponse {
   model: string;
 }
 
-/**
- * Contrato do provedor de LLM. Só saída estruturada — este projeto não parseia
- * texto solto (decisão de design nº 1 do README).
- */
+/** Provedor de LLM. Só saída estruturada — nada de parsear texto solto. */
 export interface LlmPort {
   completeStructured(
     request: LlmStructuredRequest,
   ): Promise<LlmStructuredResponse>;
 }
 
-/** Token de injeção do NestJS para o provedor de LLM. */
 export const LLM_PORT = Symbol('LLM_PORT');

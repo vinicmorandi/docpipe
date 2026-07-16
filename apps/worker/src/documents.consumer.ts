@@ -5,9 +5,8 @@ import { QUEUE_PORT, QueuePort } from '@app/queue';
 import { DocumentProcessorService } from './processing/document-processor.service';
 
 /**
- * Consumidor da fila de documentos: valida o contrato (Zod) e entrega ao
- * pipeline. Falhas de negócio são absorvidas pelo processor (status FAILED);
- * só mensagem malformada lança → nack sem requeue (ver adapter).
+ * Falhas de negócio são absorvidas pelo processor (viram status FAILED);
+ * só mensagem malformada lança, e o adapter descarta sem requeue.
  */
 @Injectable()
 export class DocumentsConsumer implements OnModuleInit {

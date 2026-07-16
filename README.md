@@ -5,10 +5,9 @@ Pipeline de extração de documentos com LLM. Recebe um documento (PDF/imagem),
 expõe tudo via **API documentada** — com fila, revisão humana e testes.
 Produção em miniatura, não um script.
 
-> **Status:** 🚧 etapa 2 concluída — pipeline LLM funcionando ponta a ponta para
-> recibo/nota fiscal: classificação (enum) → extração (structured output) →
-> validação Zod com **retry com feedback** → persistência com tokens por documento.
-> Currículo/fatura, confidence e review entram na etapa 3 — ver [Roteiro](#roteiro).
+> **Status:** 🚧 etapas 1–3 concluídas + página de demo no ar em `/` (upload com
+> drag & drop, polling de status, JSON extraído com confidences e métricas).
+> Falta fechar a etapa 4: GIF no README, badge de CI e deploy — ver [Roteiro](#roteiro).
 
 <!-- TODO(etapa 4): badge de CI verde
 [![CI](https://github.com/<user>/docpipe/actions/workflows/ci.yml/badge.svg)](https://github.com/<user>/docpipe/actions/workflows/ci.yml)
@@ -59,17 +58,23 @@ cp .env.example .env   # defina OPENAI_API_KEY — sem ela o worker boota, mas
 # 4. Gera o Prisma Client
 pnpm prisma:generate
 
-# 5. Sobe a API (Swagger em http://localhost:3000/api)
+# 5. Builda o front-end da demo (React/Vite → apps/web/dist, servido pela API)
+pnpm build:web
+
+# 6. Sobe a API (demo em http://localhost:3000, Swagger em /api)
 pnpm start:dev
 
-# 6. (outro terminal) sobe o worker
+# 7. (outro terminal) sobe o worker
 pnpm start:worker:dev
+
+# Desenvolvimento do front com HMR: pnpm dev:web (http://localhost:5173, proxy pra API)
 ```
 
 Endpoints de infra:
 
 | Serviço | URL |
 |---|---|
+| **Demo (upload + status)** | http://localhost:3000 |
 | API / Swagger | http://localhost:3000/api |
 | Health | http://localhost:3000/health |
 | RabbitMQ (painel) | http://localhost:15672 — docpipe / docpipe |
@@ -77,15 +82,18 @@ Endpoints de infra:
 
 ## API
 
-Autenticação: header `x-api-key` (valor de `API_KEY` no `.env`).
+Sem autenticação — é uma demo; em produção entraria auth de verdade na borda.
 
 | Rota | O que faz |
 |---|---|
 | `POST /documents` | Upload (multipart, campo `file`: PDF/JPEG/PNG/WebP até 10 MB) → armazena no MinIO, registra no Postgres e enfileira. Idempotente por sha256: reenviar o mesmo arquivo devolve o registro existente com `deduplicated: true`. |
-| `GET /documents/:id` | Status (`QUEUED → PROCESSING → DONE/FAILED`), tipo classificado, dados extraídos (`extraction.data`), tokens usados e motivo de falha (`error`). |
+| `GET /documents` | Histórico (mais recentes primeiro; `?limit=1–100`, default 20), com extração incluída. |
+| `GET /documents/:id` | Status (`QUEUED → PROCESSING → DONE/FAILED`), tipo classificado, dados extraídos (`extraction.data`), `confidences` por atributo, flag `needsReview`, tokens usados e motivo de falha (`error`). |
+| `POST /documents/:id/review` | Correção humana: valida o body contra o **mesmo schema Zod** da extração, guarda o par original/corrigido (auditável) e limpa o `needsReview`. |
+| `GET /metrics` | Documentos por status/tipo, pendências de revisão, tokens totais e custo estimado (USD). |
 
 ```bash
-curl -H "x-api-key: $API_KEY" -F "file=@nota.pdf" http://localhost:3000/documents
+curl -F "file=@nota.pdf" http://localhost:3000/documents
 # → {"id":"…","status":"QUEUED","deduplicated":false,…}
 ```
 
@@ -94,7 +102,8 @@ curl -H "x-api-key: $API_KEY" -F "file=@nota.pdf" http://localhost:3000/document
 ```
 docpipe/
 ├─ apps/
-│  ├─ api/        # HTTP + Swagger
+│  ├─ api/        # HTTP + Swagger (serve o build do web na raiz)
+│  ├─ web/        # front-end da demo (React + Vite + TS)
 │  └─ worker/     # consumidor da fila (pipeline)
 ├─ libs/
 │  ├─ contracts/  # schemas zod: mensagens da fila + classificação + extração por tipo
@@ -113,9 +122,12 @@ docpipe/
 |---|---|
 | `pnpm start:dev` | API em watch mode |
 | `pnpm start:worker:dev` | Worker em watch mode |
+| `pnpm dev:web` | Front-end com HMR (Vite, proxy pra API) |
 | `pnpm build` | Compila api + worker |
+| `pnpm build:web` | Typecheck + build do front-end |
 | `pnpm lint` | ESLint (--fix) |
 | `pnpm test` | Testes unitários (Jest) |
+| `pnpm eval` | Roda o golden set contra o pipeline real e mede acurácia (requer API+worker+OPENAI_API_KEY) |
 | `pnpm prisma:migrate` | Cria/aplica migration |
 | `pnpm prisma:studio` | UI do banco |
 
@@ -129,11 +141,19 @@ docpipe/
 2. **Idempotência** ✅ — sha256 do arquivo como chave única (com tratamento da
    corrida P2002); redelivery da fila também é idempotente (doc `DONE` não
    reprocessa).
-3. **Custo/observabilidade** 🔶 — tokens de prompt/completion somados
-   (classificação + extração) persistidos por documento e logados; endpoint
-   `/metrics` agregado entra na etapa 3.
-4. **Confiança** ⬜ — etapa 3: `confidence` por atributo; abaixo do limiar → `needs_review`.
-5. **Golden set** ⬜ — etapa 3: 10–15 docs de exemplo + `pnpm eval` comparando com o esperado.
+3. **Custo/observabilidade** ✅ — tokens de prompt/completion somados
+   (classificação + extração) persistidos por documento; `GET /metrics` agrega
+   contagens, tokens e custo estimado (preços por 1M configuráveis).
+4. **Confiança** ✅ — o LLM devolve `confidence` (0–1) por atributo; qualquer uma
+   abaixo de `CONFIDENCE_THRESHOLD` (default 0.7) → `needsReview: true`, limpo
+   pela revisão humana.
+5. **Golden set** ✅ — 12 documentos sintéticos (sem dados reais) em
+   [eval/golden-set.json](eval/golden-set.json); `pnpm eval` gera os PDFs, roda o
+   pipeline real e mede a acurácia campo a campo.
+6. **Schema pro LLM ≠ schema de validação** — o structured output vai sem
+   regex/formats (suporte irregular no modo strict); a validação semântica
+   (datas ISO, moeda ISO 4217) roda no nosso Zod — e é a reprovação dela que
+   alimenta o retry com feedback.
 
 ## What I'd do differently at scale
 
@@ -144,10 +164,10 @@ Batching de requisições ao LLM · cache de resultados por hash · DLQ para fal
 | Etapa | Entrega | Status |
 |---|---|---|
 | 0 | Setup: monorepo + Compose + API/worker bootados + Swagger | ✅ |
-| 1 | Upload → S3 → fila (idempotência, API key, worker consumindo, testes unit) | ✅ |
+| 1 | Upload → S3 → fila (idempotência, worker consumindo, testes unit) | ✅ |
 | 2 | Worker: classificação + extração + Zod + retry c/ feedback + persistência (recibo ponta a ponta) | ✅ |
-| 3 | Outros 2 tipos, retry c/ feedback, confidence/needs_review, review, golden set + eval | ⬜ |
-| 4 | Página de demo, README com GIF, CI verde, deploy (Railway/Fly.io) | ⬜ |
+| 3 | Outros 2 tipos, confidence/needs_review, review, `/metrics`, golden set + eval | ✅ |
+| 4 | Página de demo ✅ · README com GIF ⬜ · badge CI ⬜ · deploy (Railway/Fly.io) ⬜ | 🔶 |
 
 ## Licença
 

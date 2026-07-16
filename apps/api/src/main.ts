@@ -19,7 +19,6 @@ async function bootstrap(): Promise<void> {
     .setTitle('docpipe')
     .setDescription('Pipeline de extração de documentos com LLM')
     .setVersion('0.0.1')
-    .addApiKey({ type: 'apiKey', name: 'x-api-key', in: 'header' }, 'api-key')
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api', app, document);
