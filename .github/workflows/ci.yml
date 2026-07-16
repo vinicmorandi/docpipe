@@ -33,6 +33,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Build web (typecheck + vite)
+        run: pnpm build:web
+
       - name: Unit tests
         run: pnpm test
     # E2E (sobe docker-compose + upload de doc do golden set) roda manual/local

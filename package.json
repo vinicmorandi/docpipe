@@ -10,6 +10,8 @@
   },
   "scripts": {
     "build": "nest build api && nest build worker",
+    "build:web": "pnpm --filter web build",
+    "dev:web": "pnpm --filter web dev",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "start": "nest start api",
     "start:dev": "nest start api --watch",

@@ -6,7 +6,8 @@ import globals from 'globals';
 
 export default tseslint.config(
   {
-    ignores: ['dist', 'node_modules', 'coverage', 'eslint.config.mjs'],
+    // apps/web tem seu próprio tsconfig/typecheck (tsc --noEmit no build)
+    ignores: ['dist', 'node_modules', 'coverage', 'eslint.config.mjs', 'apps/web'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
