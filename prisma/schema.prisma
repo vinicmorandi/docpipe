@@ -1,7 +1,3 @@
-// docpipe — schema Prisma.
-// Etapa 1: modelo Document (upload → fila → status consultável).
-// ExtractionResult/Review entram nas etapas 2–3, junto com o pipeline.
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -39,8 +35,11 @@ model Document {
   type        DocumentType?
   /// Motivo da falha quando status = FAILED.
   error       String?
+  /// true quando alguma confidence ficou abaixo do limiar — pede revisão humana.
+  needsReview Boolean           @default(false) @map("needs_review")
   processedAt DateTime?         @map("processed_at")
   extraction  ExtractionResult?
+  reviews     Review[]
   createdAt   DateTime          @default(now()) @map("created_at")
   updatedAt   DateTime          @updatedAt @map("updated_at")
 
@@ -59,7 +58,22 @@ model ExtractionResult {
   completionTokens Int      @map("completion_tokens")
   /// Quantos retries de validação foram necessários (0 = passou de primeira).
   retries          Int      @default(0)
+  /// Confidence (0–1) por atributo de topo, informada pelo LLM.
+  confidences      Json?
   createdAt        DateTime @default(now()) @map("created_at")
 
   @@map("extraction_results")
+}
+
+model Review {
+  id            String   @id @default(uuid())
+  documentId    String   @map("document_id")
+  document      Document @relation(fields: [documentId], references: [id])
+  /// Snapshot do que o LLM extraiu antes da correção.
+  originalData  Json     @map("original_data")
+  /// Dados corrigidos pelo humano (passaram pelo mesmo schema Zod do tipo).
+  correctedData Json     @map("corrected_data")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@map("reviews")
 }

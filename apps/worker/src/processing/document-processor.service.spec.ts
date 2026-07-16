@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { DocumentStatus, DocumentType } from '@prisma/client';
 import type { PrismaService } from '@app/prisma';
 import type { StoragePort } from '@app/storage';
@@ -46,6 +47,7 @@ describe('DocumentProcessorService', () => {
       storage as unknown as StoragePort,
       classifier as unknown as ClassifierService,
       extractor as unknown as ExtractorService,
+      { get: jest.fn().mockReturnValue('0.7') } as unknown as ConfigService,
     );
   });
 
@@ -62,6 +64,7 @@ describe('DocumentProcessorService', () => {
     extractor.supports.mockReturnValue(true);
     extractor.extract.mockResolvedValue({
       data: { merchantName: 'Zé' },
+      confidences: { merchantName: 0.95, totalAmount: 0.9 },
       usage: { promptTokens: 90, completionTokens: 45 },
       model: 'gpt-test',
       retries: 0,
@@ -82,13 +85,38 @@ describe('DocumentProcessorService', () => {
         retries: 0,
       }),
     });
+    // Confidences todas acima do limiar → não pede revisão
+    expect(lastUpdateData().needsReview).toBe(false);
     expect(prisma.$transaction).toHaveBeenCalled();
   });
 
-  it('tipo sem extração (etapa 2) → FAILED com erro explicativo e type gravado', async () => {
+  it('confidence abaixo do limiar → DONE com needsReview=true', async () => {
     prisma.document.findUnique.mockResolvedValue(makeDocument());
     classifier.classify.mockResolvedValue({
-      type: 'resume',
+      type: 'receipt',
+      usage: { promptTokens: 10, completionTokens: 5 },
+      model: 'gpt-test',
+    });
+    extractor.supports.mockReturnValue(true);
+    extractor.extract.mockResolvedValue({
+      data: { merchantName: 'Zé', merchantTaxId: null },
+      confidences: { merchantName: 0.95, merchantTaxId: 0.2 },
+      usage: { promptTokens: 90, completionTokens: 45 },
+      model: 'gpt-test',
+      retries: 0,
+    });
+
+    await service.process(DOC_ID);
+
+    const data = lastUpdateData();
+    expect(data.status).toBe(DocumentStatus.DONE);
+    expect(data.needsReview).toBe(true);
+  });
+
+  it('tipo sem extração ("other") → FAILED com erro explicativo e type gravado', async () => {
+    prisma.document.findUnique.mockResolvedValue(makeDocument());
+    classifier.classify.mockResolvedValue({
+      type: 'other',
       usage: { promptTokens: 10, completionTokens: 5 },
       model: 'gpt-test',
     });
@@ -98,7 +126,7 @@ describe('DocumentProcessorService', () => {
 
     const data = lastUpdateData();
     expect(data.status).toBe(DocumentStatus.FAILED);
-    expect(data.type).toBe(DocumentType.RESUME);
+    expect(data.type).toBe(DocumentType.OTHER);
     expect(data.error).toContain('não suportado');
     expect(extractor.extract).not.toHaveBeenCalled();
   });

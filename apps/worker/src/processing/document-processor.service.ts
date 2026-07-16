@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DocumentStatus, DocumentType } from '@prisma/client';
 import { DocumentTypeValue } from '@app/contracts';
 import { PrismaService } from '@app/prisma';
@@ -14,21 +15,25 @@ const TYPE_TO_PRISMA: Record<DocumentTypeValue, DocumentType> = {
 };
 
 /**
- * Orquestra o pipeline de um documento:
- * baixa do storage → classifica → extrai (com retry) → persiste → DONE.
- * Qualquer falha vira status FAILED com o motivo gravado — nunca derruba o
- * worker nem devolve a mensagem pra fila em loop.
+ * Pipeline de um documento: storage → classificação → extração → persistência.
+ * Qualquer falha vira status FAILED com o motivo gravado, sem requeue.
  */
 @Injectable()
 export class DocumentProcessorService {
   private readonly logger = new Logger(DocumentProcessorService.name);
+  private readonly confidenceThreshold: number;
 
   constructor(
     private readonly prisma: PrismaService,
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
     private readonly classifier: ClassifierService,
     private readonly extractor: ExtractorService,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.confidenceThreshold = parseFloat(
+      config.get<string>('CONFIDENCE_THRESHOLD', '0.7'),
+    );
+  }
 
   async process(documentId: string): Promise<void> {
     const document = await this.prisma.document.findUnique({
@@ -66,7 +71,7 @@ export class DocumentProcessorService {
       if (!this.extractor.supports(classification.type)) {
         await this.fail(
           documentId,
-          `Tipo "${classification.type}" ainda não suportado (etapa 2: apenas recibo/nota fiscal)`,
+          `Tipo "${classification.type}" não suportado — o MVP extrai recibo/nota fiscal, currículo e fatura`,
           prismaType,
         );
         return;
@@ -83,11 +88,17 @@ export class DocumentProcessorService {
         classification.usage.completionTokens +
         extraction.usage.completionTokens;
 
+      // Clamp em [0,1] porque o range não é imposto pelo schema do LLM.
+      const needsReview = Object.values(extraction.confidences).some(
+        (c) => Math.min(Math.max(c, 0), 1) < this.confidenceThreshold,
+      );
+
       await this.prisma.$transaction([
         this.prisma.extractionResult.create({
           data: {
             documentId,
             data: extraction.data as object,
+            confidences: extraction.confidences,
             model: extraction.model,
             promptTokens,
             completionTokens,
@@ -99,17 +110,16 @@ export class DocumentProcessorService {
           data: {
             status: DocumentStatus.DONE,
             type: prismaType,
+            needsReview,
             processedAt: new Date(),
           },
         }),
       ]);
 
-      // Custo/observabilidade: tokens por documento no log (decisão nº 3;
-      // endpoint /metrics agregado entra na etapa 3).
       this.logger.log(
         `Documento ${documentId} DONE — tipo=${classification.type} ` +
           `tokens(prompt=${promptTokens}, completion=${completionTokens}) ` +
-          `retries=${extraction.retries}`,
+          `retries=${extraction.retries} needsReview=${needsReview}`,
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

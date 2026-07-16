@@ -8,6 +8,12 @@ export class ExtractionResponseDto {
   })
   data!: unknown;
 
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Confidence (0–1) por atributo de topo, informada pelo LLM',
+  })
+  confidences?: unknown;
+
   @ApiProperty({ example: 'gpt-4o-mini' })
   model!: string;
 
@@ -56,6 +62,12 @@ export class DocumentResponseDto {
   })
   error!: string | null;
 
+  @ApiProperty({
+    description:
+      'true quando alguma confidence ficou abaixo do limiar — pede revisão humana',
+  })
+  needsReview!: boolean;
+
   @ApiPropertyOptional({ nullable: true, type: ExtractionResponseDto })
   extraction?: ExtractionResponseDto | null;
 
@@ -80,6 +92,7 @@ export class DocumentResponseDto {
     dto.status = document.status;
     dto.type = document.type;
     dto.error = document.error;
+    dto.needsReview = document.needsReview;
     dto.processedAt = document.processedAt;
     dto.createdAt = document.createdAt;
     dto.updatedAt = document.updatedAt;
@@ -87,6 +100,7 @@ export class DocumentResponseDto {
     if ('extraction' in document && document.extraction) {
       dto.extraction = {
         data: document.extraction.data,
+        confidences: document.extraction.confidences,
         model: document.extraction.model,
         promptTokens: document.extraction.promptTokens,
         completionTokens: document.extraction.completionTokens,

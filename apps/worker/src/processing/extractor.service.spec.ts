@@ -21,10 +21,24 @@ const validReceipt = {
   ],
 };
 
+const fullConfidences = {
+  merchantName: 0.95,
+  merchantTaxId: 0.9,
+  issuedAt: 0.9,
+  totalAmount: 0.99,
+  currency: 0.8,
+  items: 0.85,
+};
+
 const llmResponse = (
-  content: unknown,
+  data: unknown,
+  confidences: unknown = fullConfidences,
   tokens = { promptTokens: 100, completionTokens: 50 },
-): LlmStructuredResponse => ({ content, usage: tokens, model: 'gpt-test' });
+): LlmStructuredResponse => ({
+  content: { data, confidences },
+  usage: tokens,
+  model: 'gpt-test',
+});
 
 describe('ExtractorService', () => {
   let llm: { completeStructured: jest.Mock };
@@ -35,26 +49,27 @@ describe('ExtractorService', () => {
     service = new ExtractorService(llm as unknown as LlmPort);
   });
 
-  it('só suporta receipt na etapa 2', () => {
+  it('suporta os 3 tipos do MVP, mas não "other"', () => {
     expect(service.supports('receipt')).toBe(true);
-    expect(service.supports('resume')).toBe(false);
-    expect(service.supports('invoice')).toBe(false);
+    expect(service.supports('resume')).toBe(true);
+    expect(service.supports('invoice')).toBe(true);
     expect(service.supports('other')).toBe(false);
   });
 
   it('rejeita tipo sem extração implementada', async () => {
-    await expect(service.extract('resume', attachment)).rejects.toThrow(
+    await expect(service.extract('other', attachment)).rejects.toThrow(
       UnsupportedDocumentTypeError,
     );
   });
 
-  it('extrai válido de primeira (0 retries)', async () => {
+  it('extrai válido de primeira (0 retries), separando data e confidences', async () => {
     llm.completeStructured.mockResolvedValue(llmResponse(validReceipt));
 
     const result = await service.extract('receipt', attachment);
 
     expect(result.retries).toBe(0);
     expect(result.data).toEqual(validReceipt);
+    expect(result.confidences).toEqual(fullConfidences);
     expect(result.usage).toEqual({ promptTokens: 100, completionTokens: 50 });
     expect(llm.completeStructured).toHaveBeenCalledTimes(1);
   });
@@ -85,5 +100,38 @@ describe('ExtractorService', () => {
       /após 2 tentativas/,
     );
     expect(llm.completeStructured).toHaveBeenCalledTimes(2);
+  });
+
+  it('extrai currículo', async () => {
+    const resume = {
+      fullName: 'Ana Souza',
+      email: 'ana@example.com',
+      phone: null,
+      location: 'São Paulo - SP',
+      summary: null,
+      skills: ['Figma'],
+      experience: [],
+      education: [],
+    };
+    const confidences = {
+      fullName: 0.9,
+      email: 0.9,
+      phone: 0,
+      location: 0.8,
+      summary: 0,
+      skills: 0.9,
+      experience: 0.5,
+      education: 0.5,
+    };
+    llm.completeStructured.mockResolvedValue({
+      content: { data: resume, confidences },
+      usage: { promptTokens: 80, completionTokens: 40 },
+      model: 'gpt-test',
+    });
+
+    const result = await service.extract('resume', attachment);
+
+    expect(result.data).toEqual(resume);
+    expect(result.confidences).toEqual(confidences);
   });
 });

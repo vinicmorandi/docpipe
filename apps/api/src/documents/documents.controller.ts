@@ -1,15 +1,18 @@
 import {
+  Body,
   Controller,
+  DefaultValuePipe,
   FileTypeValidator,
   Get,
   HttpStatus,
   MaxFileSizeValidator,
   Param,
   ParseFilePipe,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
+  Query,
   UploadedFile,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -20,25 +23,25 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
-  ApiSecurity,
+  ApiQuery,
   ApiTags,
-  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { ApiKeyGuard } from '../common/api-key.guard';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentsService } from './documents.service';
 import {
   DocumentResponseDto,
   UploadResponseDto,
 } from './dto/document-response.dto';
+import {
+  ReviewBody,
+  reviewBodySchema,
+  ReviewRequestDto,
+} from './dto/review-request.dto';
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
-// PDF e imagens — os 3 tipos do MVP chegam nesses formatos.
 const ALLOWED_MIME = /^(application\/pdf|image\/(jpeg|png|webp))$/;
 
 @ApiTags('documents')
-@ApiSecurity('api-key')
-@ApiUnauthorizedResponse({ description: 'API key inválida ou ausente' })
-@UseGuards(ApiKeyGuard)
 @Controller('documents')
 export class DocumentsController {
   constructor(private readonly documentsService: DocumentsService) {}
@@ -83,6 +86,21 @@ export class DocumentsController {
     return { ...DocumentResponseDto.fromEntity(document), deduplicated };
   }
 
+  @Get()
+  @ApiOperation({ summary: 'Lista documentos (mais recentes primeiro)' })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    description: 'Quantidade (1–100, default 20)',
+  })
+  @ApiOkResponse({ type: [DocumentResponseDto] })
+  async list(
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+  ): Promise<DocumentResponseDto[]> {
+    const documents = await this.documentsService.list(limit);
+    return documents.map((doc) => DocumentResponseDto.fromEntity(doc));
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Consulta status e dados de um documento' })
   @ApiOkResponse({ type: DocumentResponseDto })
@@ -91,6 +109,24 @@ export class DocumentsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<DocumentResponseDto> {
     const document = await this.documentsService.findById(id);
+    return DocumentResponseDto.fromEntity(document);
+  }
+
+  @Post(':id/review')
+  @ApiOperation({
+    summary: 'Correção humana dos dados extraídos',
+    description:
+      'Valida os dados corrigidos contra o mesmo schema Zod do tipo do ' +
+      'documento, guarda o par original/corrigido e limpa o needs_review.',
+  })
+  @ApiBody({ type: ReviewRequestDto })
+  @ApiOkResponse({ type: DocumentResponseDto })
+  @ApiNotFoundResponse({ description: 'Documento não encontrado' })
+  async review(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(reviewBodySchema)) body: ReviewBody,
+  ): Promise<DocumentResponseDto> {
+    const document = await this.documentsService.review(id, body.data);
     return DocumentResponseDto.fromEntity(document);
   }
 }
