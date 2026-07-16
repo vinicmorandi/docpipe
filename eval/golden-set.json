@@ -1,0 +1,331 @@
+{
+  "$comment": "Golden set do docpipe — 12 documentos sintéticos (sem dados reais). O eval gera um PDF a partir de `lines`, envia pro pipeline e compara o resultado com `expected`. Textos sem acentos de propósito: o gerador de PDF usa encoding padrão da Helvetica.",
+  "cases": [
+    {
+      "name": "recibo-padaria",
+      "expectedType": "receipt",
+      "lines": [
+        "PADARIA PAO QUENTE LTDA",
+        "CNPJ: 12.345.678/0001-11",
+        "CUPOM FISCAL",
+        "Data de emissao: 12/06/2026",
+        "",
+        "ITEM                QTD   VL UNIT   VL TOTAL",
+        "Pao frances          10      0.85       8.50",
+        "Leite integral 1L     2      5.50      11.00",
+        "Cafe coado            1      4.00       4.00",
+        "",
+        "TOTAL R$ 23.50"
+      ],
+      "expected": {
+        "merchantName": "Padaria Pao Quente Ltda",
+        "merchantTaxId": "12.345.678/0001-11",
+        "issuedAt": "2026-06-12",
+        "totalAmount": 23.5,
+        "currency": "BRL",
+        "itemsCount": 3
+      }
+    },
+    {
+      "name": "recibo-mercado",
+      "expectedType": "receipt",
+      "lines": [
+        "SUPERMERCADO BOM PRECO SA",
+        "CNPJ: 98.765.432/0001-22",
+        "NOTA FISCAL DE CONSUMIDOR ELETRONICA",
+        "Emissao: 03/05/2026 14:22",
+        "",
+        "Arroz 5kg            1x    24.90     24.90",
+        "Feijao preto 1kg     2x     8.75     17.50",
+        "Frango congelado     1x    32.00     32.00",
+        "Detergente           3x     2.84      8.52",
+        "Queijo mussarela     1x   104.50    104.50",
+        "",
+        "VALOR TOTAL: R$ 187.42"
+      ],
+      "expected": {
+        "merchantName": "Supermercado Bom Preco SA",
+        "merchantTaxId": "98.765.432/0001-22",
+        "issuedAt": "2026-05-03",
+        "totalAmount": 187.42,
+        "currency": "BRL",
+        "itemsCount": 5
+      }
+    },
+    {
+      "name": "recibo-farmacia",
+      "expectedType": "receipt",
+      "lines": [
+        "FARMACIA SAUDE JA",
+        "CNPJ: 11.222.333/0001-44",
+        "Cupom fiscal - 01/07/2026",
+        "",
+        "Dipirona 500mg 20cp        12.90",
+        "Vitamina C efervescente    52.00",
+        "",
+        "TOTAL: R$ 64.90",
+        "Pagamento: cartao de credito"
+      ],
+      "expected": {
+        "merchantName": "Farmacia Saude Ja",
+        "merchantTaxId": "11.222.333/0001-44",
+        "issuedAt": "2026-07-01",
+        "totalAmount": 64.9,
+        "currency": "BRL",
+        "itemsCount": 2
+      }
+    },
+    {
+      "name": "recibo-restaurante",
+      "expectedType": "receipt",
+      "lines": [
+        "RESTAURANTE SABOR CASEIRO EIRELI",
+        "CNPJ: 55.666.777/0001-88",
+        "RECIBO - 20/06/2026",
+        "",
+        "Prato executivo x2         64.00",
+        "Suco natural x2            18.00",
+        "Sobremesa                  16.00",
+        "",
+        "TOTAL R$ 98.00",
+        "Obrigado pela preferencia!"
+      ],
+      "expected": {
+        "merchantName": "Restaurante Sabor Caseiro Eireli",
+        "merchantTaxId": "55.666.777/0001-88",
+        "issuedAt": "2026-06-20",
+        "totalAmount": 98.0,
+        "currency": "BRL",
+        "itemsCount": 3
+      }
+    },
+    {
+      "name": "recibo-posto",
+      "expectedType": "receipt",
+      "lines": [
+        "AUTO POSTO ESTRELA LTDA",
+        "CNPJ: 33.444.555/0001-66",
+        "CUPOM FISCAL",
+        "15/04/2026 08:45",
+        "",
+        "Gasolina comum  41.32 L x 6.05   250.00",
+        "",
+        "TOTAL: R$ 250.00"
+      ],
+      "expected": {
+        "merchantName": "Auto Posto Estrela Ltda",
+        "merchantTaxId": "33.444.555/0001-66",
+        "issuedAt": "2026-04-15",
+        "totalAmount": 250.0,
+        "currency": "BRL",
+        "itemsCount": 1
+      }
+    },
+    {
+      "name": "recibo-papelaria",
+      "expectedType": "receipt",
+      "lines": [
+        "PAPELARIA PONTO FINAL ME",
+        "CNPJ: 77.888.999/0001-00",
+        "Nota fiscal - emissao 08/03/2026",
+        "",
+        "Caderno 96 folhas     2x    9.60    19.20",
+        "Caneta azul           4x    2.50    10.00",
+        "Cola bastao           1x    6.00     6.00",
+        "",
+        "TOTAL GERAL R$ 35.20"
+      ],
+      "expected": {
+        "merchantName": "Papelaria Ponto Final ME",
+        "merchantTaxId": "77.888.999/0001-00",
+        "issuedAt": "2026-03-08",
+        "totalAmount": 35.2,
+        "currency": "BRL",
+        "itemsCount": 3
+      }
+    },
+    {
+      "name": "curriculo-dev-backend",
+      "expectedType": "resume",
+      "lines": [
+        "CARLOS SILVA",
+        "Desenvolvedor Backend",
+        "Email: carlos.silva@example.com | Telefone: (31) 99999-1111",
+        "Belo Horizonte - MG",
+        "",
+        "RESUMO",
+        "Desenvolvedor backend com 6 anos de experiencia em Node.js e APIs.",
+        "",
+        "EXPERIENCIA",
+        "Empresa Alfa Tecnologia - Desenvolvedor Backend Senior",
+        "Mar 2022 - atual",
+        "Empresa Beta Sistemas - Desenvolvedor Pleno",
+        "Jan 2019 - Fev 2022",
+        "",
+        "FORMACAO",
+        "Universidade Federal Exemplo - Bacharelado em Ciencia da Computacao - 2018",
+        "",
+        "HABILIDADES",
+        "Node.js, TypeScript, PostgreSQL, Docker, RabbitMQ"
+      ],
+      "expected": {
+        "fullName": "Carlos Silva",
+        "email": "carlos.silva@example.com",
+        "location": "Belo Horizonte - MG",
+        "skillsCount": 5,
+        "experienceCount": 2,
+        "educationCount": 1
+      }
+    },
+    {
+      "name": "curriculo-designer",
+      "expectedType": "resume",
+      "lines": [
+        "ANA SOUZA",
+        "Product Designer",
+        "ana.souza@example.com | (11) 98888-2222 | Sao Paulo - SP",
+        "",
+        "EXPERIENCIA PROFISSIONAL",
+        "Studio Criativo XYZ - Product Designer - Jun 2021 - atual",
+        "Agencia Delta - UI Designer - Ago 2018 - Mai 2021",
+        "",
+        "EDUCACAO",
+        "Faculdade de Artes Exemplo - Design Grafico - 2017",
+        "",
+        "SKILLS: Figma, Prototipagem, Design System, Pesquisa com usuarios"
+      ],
+      "expected": {
+        "fullName": "Ana Souza",
+        "email": "ana.souza@example.com",
+        "location": "Sao Paulo - SP",
+        "skillsCount": 4,
+        "experienceCount": 2,
+        "educationCount": 1
+      }
+    },
+    {
+      "name": "curriculo-analista-dados",
+      "expectedType": "resume",
+      "lines": [
+        "PEDRO LIMA",
+        "Analista de Dados",
+        "Contato: pedro.lima@example.com - (21) 97777-3333",
+        "Rio de Janeiro - RJ",
+        "",
+        "EXPERIENCIA",
+        "Fintech Gama - Analista de Dados - Set 2023 - atual",
+        "",
+        "FORMACAO ACADEMICA",
+        "Universidade Estadual Exemplo - Estatistica - 2022",
+        "",
+        "COMPETENCIAS",
+        "SQL, Python, Power BI"
+      ],
+      "expected": {
+        "fullName": "Pedro Lima",
+        "email": "pedro.lima@example.com",
+        "location": "Rio de Janeiro - RJ",
+        "skillsCount": 3,
+        "experienceCount": 1,
+        "educationCount": 1
+      }
+    },
+    {
+      "name": "fatura-energia",
+      "expectedType": "invoice",
+      "lines": [
+        "COMPANHIA DE ENERGIA LUZBOA SA",
+        "CNPJ: 22.333.444/0001-55",
+        "FATURA DE ENERGIA ELETRICA",
+        "",
+        "Cliente: Maria Oliveira",
+        "Referencia: Junho/2026",
+        "Emissao: 28/06/2026",
+        "Vencimento: 10/07/2026",
+        "",
+        "Consumo 245 kWh",
+        "TOTAL A PAGAR: R$ 214.37",
+        "",
+        "Linha digitavel: 83690000002 1 14370238002 6 02160628202 3 60000000000 8"
+      ],
+      "expected": {
+        "issuerName": "Companhia de Energia Luzboa SA",
+        "issuerTaxId": "22.333.444/0001-55",
+        "customerName": "Maria Oliveira",
+        "referencePeriod": "2026-06",
+        "issuedAt": "2026-06-28",
+        "dueDate": "2026-07-10",
+        "totalAmount": 214.37,
+        "currency": "BRL"
+      }
+    },
+    {
+      "name": "fatura-internet",
+      "expectedType": "invoice",
+      "lines": [
+        "NETVELOZ TELECOM LTDA",
+        "CNPJ: 66.777.888/0001-99",
+        "FATURA - INTERNET FIBRA 500MB",
+        "",
+        "Cliente: Joao Pereira",
+        "Mes de referencia: 06/2026",
+        "Data de emissao: 05/06/2026",
+        "Vencimento: 25/06/2026",
+        "",
+        "Plano Fibra 500MB: R$ 99.90",
+        "VALOR TOTAL: R$ 99.90"
+      ],
+      "expected": {
+        "issuerName": "Netveloz Telecom Ltda",
+        "issuerTaxId": "66.777.888/0001-99",
+        "customerName": "Joao Pereira",
+        "referencePeriod": "2026-06",
+        "issuedAt": "2026-06-05",
+        "dueDate": "2026-06-25",
+        "totalAmount": 99.9,
+        "currency": "BRL"
+      }
+    },
+    {
+      "name": "fatura-agua",
+      "expectedType": "invoice",
+      "lines": [
+        "SANEAMENTO AGUAS CLARAS SA",
+        "CNPJ: 44.555.666/0001-77",
+        "CONTA DE AGUA E ESGOTO",
+        "",
+        "Titular: Jose Santos",
+        "Referencia: Julho/2026",
+        "Emissao: 22/07/2026",
+        "Vencimento: 05/08/2026",
+        "",
+        "Consumo de agua 12 m3",
+        "TOTAL: R$ 78.13"
+      ],
+      "expected": {
+        "issuerName": "Saneamento Aguas Claras SA",
+        "issuerTaxId": "44.555.666/0001-77",
+        "customerName": "Jose Santos",
+        "referencePeriod": "2026-07",
+        "issuedAt": "2026-07-22",
+        "dueDate": "2026-08-05",
+        "totalAmount": 78.13,
+        "currency": "BRL"
+      }
+    },
+    {
+      "name": "outro-carta",
+      "expectedType": "other",
+      "lines": [
+        "Prezados,",
+        "",
+        "Escrevo para agradecer a hospitalidade durante o evento",
+        "da semana passada. Foi um prazer conhecer a equipe.",
+        "",
+        "Atenciosamente,",
+        "Roberto"
+      ],
+      "expected": {}
+    }
+  ]
+}
