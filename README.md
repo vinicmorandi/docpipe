@@ -5,13 +5,13 @@ Pipeline de extração de documentos com LLM. Recebe um documento (PDF/imagem),
 expõe tudo via **API documentada** — com fila, revisão humana e testes.
 Produção em miniatura, não um script.
 
+[![CI](https://github.com/vinicmorandi/docpipe/actions/workflows/ci.yml/badge.svg)](https://github.com/vinicmorandi/docpipe/actions/workflows/ci.yml)
+
 > **Status:** 🚧 etapas 1–3 concluídas + página de demo no ar em `/` (upload com
 > drag & drop, polling de status, JSON extraído com confidences e métricas).
-> Falta fechar a etapa 4: GIF no README, badge de CI e deploy — ver [Roteiro](#roteiro).
+> Falta fechar a etapa 4: deploy — ver [Roteiro](#roteiro).
 
-<!-- TODO(etapa 4): badge de CI verde
-[![CI](https://github.com/<user>/docpipe/actions/workflows/ci.yml/badge.svg)](https://github.com/<user>/docpipe/actions/workflows/ci.yml)
--->
+![docpipe demo](docs/demo.gif)
 
 ## Arquitetura
 
@@ -167,7 +167,7 @@ Batching de requisições ao LLM · cache de resultados por hash · DLQ para fal
 | 1 | Upload → S3 → fila (idempotência, worker consumindo, testes unit) | ✅ |
 | 2 | Worker: classificação + extração + Zod + retry c/ feedback + persistência (recibo ponta a ponta) | ✅ |
 | 3 | Outros 2 tipos, confidence/needs_review, review, `/metrics`, golden set + eval | ✅ |
-| 4 | Página de demo ✅ · README com GIF ⬜ · badge CI ⬜ · deploy (Railway/Fly.io) ⬜ | 🔶 |
+| 4 | Página de demo ✅ · README com GIF ✅ · badge CI ✅ · deploy (Railway/Fly.io) ⬜ | 🔶 |
 
 ## Licença
 
