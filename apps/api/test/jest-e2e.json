@@ -1,0 +1,17 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "../../..",
+  "testEnvironment": "node",
+  "testRegex": ".e2e-spec.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "testTimeout": 120000,
+  "moduleNameMapper": {
+    "^@app/contracts(|/.*)$": "<rootDir>/libs/contracts/src$1",
+    "^@app/llm(|/.*)$": "<rootDir>/libs/llm/src$1",
+    "^@app/prisma(|/.*)$": "<rootDir>/libs/prisma/src$1",
+    "^@app/queue(|/.*)$": "<rootDir>/libs/queue/src$1",
+    "^@app/storage(|/.*)$": "<rootDir>/libs/storage/src$1"
+  }
+}

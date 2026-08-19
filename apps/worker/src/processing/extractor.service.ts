@@ -2,30 +2,11 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { DocumentTypeValue, extractionSpecs } from '@app/contracts';
 import { LLM_PORT, LlmAttachment, LlmPort, LlmUsage } from '@app/llm';
-
-/** Instruções específicas por tipo (os schemas vêm do registry compartilhado). */
-const TYPE_INSTRUCTIONS: Partial<Record<DocumentTypeValue, string>> = {
-  receipt: `Extract the structured data from the attached receipt / fiscal document.
-- issuedAt must be an ISO date (YYYY-MM-DD).
-- currency must be an ISO 4217 code (e.g. BRL, USD); infer from context (R$ → BRL).
-- items: one entry per line item; empty array if the document has no itemization.`,
-  resume: `Extract the structured data from the attached resume/CV.
-- experience dates as YYYY-MM (or YYYY if only the year is stated); endDate null for current jobs.
-- skills: individual skills as listed, no rewording.`,
-  invoice: `Extract the structured data from the attached bill/invoice to be paid.
-- issuedAt and dueDate must be ISO dates (YYYY-MM-DD).
-- currency must be an ISO 4217 code (e.g. BRL); infer from context (R$ → BRL).
-- referencePeriod as YYYY-MM when the bill states a reference month.
-- digitableLine: the numeric payment line (linha digitável) if present, digits and dots/spaces as printed.`,
-};
-
-const SYSTEM_PROMPT = `You are a precise data extraction engine for documents.
-Extract only what is actually written in the document. Never invent or infer
-values beyond simple normalization (dates to ISO, currency to ISO 4217).
-Use null for any field not present in the document.
-For each top-level field, also report a confidence between 0 and 1:
-1 = clearly and unambiguously present; lower it when the value is hard to read,
-ambiguous, partially inferred, or missing (use 0 when you returned null).`;
+import {
+  EXTRACTION_SYSTEM_PROMPT,
+  TYPE_INSTRUCTIONS,
+  validationFeedback,
+} from './prompts';
 
 const MAX_ATTEMPTS = 2; // 1 tentativa + 1 retry com feedback do erro de validação
 
@@ -81,7 +62,7 @@ export class ExtractorService {
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const response = await this.llm.completeStructured({
-        system: SYSTEM_PROMPT,
+        system: EXTRACTION_SYSTEM_PROMPT,
         user: instructions + feedback,
         attachment,
         schema: llmSchema,
@@ -104,10 +85,7 @@ export class ExtractorService {
       this.logger.warn(
         `Validação reprovou (tentativa ${attempt}/${MAX_ATTEMPTS}): ${issues}`,
       );
-      feedback = `\n\nYour previous answer failed validation.
-Previous answer: ${JSON.stringify(response.content)}
-Validation errors: ${issues}
-Fix these errors and answer again following the schema exactly.`;
+      feedback = validationFeedback(response.content, issues);
     }
 
     throw new Error(

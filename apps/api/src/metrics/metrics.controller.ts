@@ -11,8 +11,9 @@ export class MetricsController {
   @ApiOperation({
     summary: 'Contagens, tokens e custo estimado',
     description:
-      'Documentos por status/tipo, needs_review pendentes, tokens totais e ' +
-      'custo estimado em USD (preços por 1M configuráveis via env).',
+      'Documentos por status/tipo, needs_review pendentes, tokens totais, ' +
+      'custo estimado em USD (preços por 1M configuráveis via env) e ' +
+      'profundidade da DLQ (messages: null quando o broker está inacessível).',
   })
   @ApiOkResponse({
     schema: {
@@ -25,6 +26,7 @@ export class MetricsController {
         },
         tokens: { prompt: 84210, completion: 9310 },
         estimatedCostUsd: 0.018218,
+        deadLetter: { queue: 'documents.process.dlq', messages: 0 },
       },
     },
   })

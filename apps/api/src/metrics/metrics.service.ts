@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@app/prisma';
+import { deadLetterQueueOf, QUEUE_PORT, QueuePort } from '@app/queue';
 
 export interface Metrics {
   documents: {
@@ -12,17 +13,25 @@ export interface Metrics {
   tokens: { prompt: number; completion: number };
   /** Estimativa em USD a partir dos preços por 1M de tokens configurados. */
   estimatedCostUsd: number;
+  /** Fila terminal: mensagens que esgotaram as tentativas. null = broker fora. */
+  deadLetter: { queue: string; messages: number | null };
 }
 
 @Injectable()
 export class MetricsService {
+  private readonly logger = new Logger(MetricsService.name);
   private readonly promptCostPer1M: number;
   private readonly completionCostPer1M: number;
+  private readonly dlqName: string;
 
   constructor(
     private readonly prisma: PrismaService,
+    @Inject(QUEUE_PORT) private readonly queue: QueuePort,
     config: ConfigService,
   ) {
+    this.dlqName = deadLetterQueueOf(
+      config.get<string>('QUEUE_DOCUMENTS', 'documents.process'),
+    );
     // Defaults do gpt-4o-mini; ajuste no .env se trocar de modelo.
     this.promptCostPer1M = parseFloat(
       config.get<string>('LLM_PROMPT_COST_PER_1M', '0.15'),
@@ -32,9 +41,22 @@ export class MetricsService {
     );
   }
 
+  /** Uma DLQ inacessível não pode derrubar o /metrics — vira null e segue. */
+  private async deadLetterDepth(): Promise<number | null> {
+    try {
+      return await this.queue.depth(this.dlqName);
+    } catch (error) {
+      this.logger.warn(
+        `Não foi possível ler a profundidade de ${this.dlqName}: ` +
+          (error instanceof Error ? error.message : String(error)),
+      );
+      return null;
+    }
+  }
+
   async collect(): Promise<Metrics> {
-    const [total, byStatus, byType, needsReview, tokenSums] = await Promise.all(
-      [
+    const [total, byStatus, byType, needsReview, tokenSums, dlqMessages] =
+      await Promise.all([
         this.prisma.document.count(),
         this.prisma.document.groupBy({
           by: ['status'],
@@ -45,8 +67,8 @@ export class MetricsService {
         this.prisma.extractionResult.aggregate({
           _sum: { promptTokens: true, completionTokens: true },
         }),
-      ],
-    );
+        this.deadLetterDepth(),
+      ]);
 
     const prompt = tokenSums._sum.promptTokens ?? 0;
     const completion = tokenSums._sum.completionTokens ?? 0;
@@ -69,6 +91,7 @@ export class MetricsService {
       },
       tokens: { prompt, completion },
       estimatedCostUsd: Number(estimatedCostUsd.toFixed(6)),
+      deadLetter: { queue: this.dlqName, messages: dlqMessages },
     };
   }
 }

@@ -13,6 +13,7 @@ import {
   Post,
   Query,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -24,9 +25,12 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiQuery,
+  ApiServiceUnavailableResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { UploadLimitsGuard } from '../demo-limits/upload-limits.guard';
 import { DocumentsService } from './documents.service';
 import {
   DocumentResponseDto,
@@ -47,13 +51,15 @@ export class DocumentsController {
   constructor(private readonly documentsService: DocumentsService) {}
 
   @Post()
+  @UseGuards(UploadLimitsGuard)
   @UseInterceptors(FileInterceptor('file'))
   @ApiOperation({
     summary: 'Envia um documento para processamento',
     description:
       'Armazena o arquivo, registra o documento e o enfileira para ' +
       'classificação/extração. Idempotente por hash do conteúdo: reenviar o ' +
-      'mesmo arquivo devolve o registro existente (deduplicated=true).',
+      'mesmo arquivo devolve o registro existente (deduplicated=true). ' +
+      'Única rota sujeita aos limites da demo (ver /health).',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -70,6 +76,12 @@ export class DocumentsController {
     },
   })
   @ApiCreatedResponse({ type: UploadResponseDto })
+  @ApiTooManyRequestsResponse({
+    description: 'Limite por IP ou teto diário da demo atingido',
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Uploads desativados (kill switch da demo)',
+  })
   async upload(
     @UploadedFile(
       new ParseFilePipe({

@@ -45,4 +45,6 @@ export interface Metrics {
   };
   tokens: { prompt: number; completion: number };
   estimatedCostUsd: number;
+  /** messages = null quando o broker está inacessível. */
+  deadLetter: { queue: string; messages: number | null };
 }

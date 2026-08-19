@@ -22,7 +22,7 @@
     "lint": "eslint \"{apps,libs}/**/*.ts\" --fix",
     "test": "jest --passWithNoTests",
     "test:watch": "jest --watch",
-    "test:e2e": "jest --config ./apps/api/test/jest-e2e.json --passWithNoTests",
+    "test:e2e": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config ./apps/api/test/jest-e2e.json --runInBand",
     "eval": "node scripts/eval.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

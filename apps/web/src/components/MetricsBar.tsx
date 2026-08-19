@@ -43,6 +43,15 @@ export function MetricsBar({ metrics }: { metrics: Metrics | null }) {
             ≈{' '}
             <b className={NUM}>US$ {metrics.estimatedCostUsd.toFixed(4)}</b>
           </span>
+          {/* Fila terminal: some quando está zerada, que é o normal. */}
+          {(metrics.deadLetter?.messages ?? 0) > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-brand">
+                <b className={NUM}>{metrics.deadLetter.messages}</b> extraviados
+              </span>
+            </>
+          )}
         </>
       )}
     </div>

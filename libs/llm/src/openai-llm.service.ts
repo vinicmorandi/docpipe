@@ -18,9 +18,22 @@ export class OpenAiLlmService implements LlmPort {
   private readonly logger = new Logger(OpenAiLlmService.name);
   private client?: OpenAI;
   private readonly model: string;
+  private readonly timeoutMs: number;
+  private readonly maxRetries: number;
 
   constructor(private readonly config: ConfigService) {
     this.model = config.get<string>('OPENAI_MODEL', 'gpt-4o-mini');
+    // O default do SDK é 10 min e 2 retries — com prefetch(1), uma requisição
+    // pendurada trava a fila inteira por meia hora. Melhor falhar rápido: o
+    // documento vira FAILED com o motivo e reenviar o arquivo reenfileira.
+    this.timeoutMs = parseInt(
+      config.get<string>('OPENAI_TIMEOUT_MS', '90000'),
+      10,
+    );
+    this.maxRetries = parseInt(
+      config.get<string>('OPENAI_MAX_RETRIES', '2'),
+      10,
+    );
   }
 
   // Lazy: sem OPENAI_API_KEY o worker ainda boota (docs falham com erro claro
@@ -33,7 +46,11 @@ export class OpenAiLlmService implements LlmPort {
           'OPENAI_API_KEY não configurada — defina no .env para processar documentos',
         );
       }
-      this.client = new OpenAI({ apiKey });
+      this.client = new OpenAI({
+        apiKey,
+        timeout: this.timeoutMs,
+        maxRetries: this.maxRetries,
+      });
     }
     return this.client;
   }

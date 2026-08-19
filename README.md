@@ -7,9 +7,9 @@ Produção em miniatura, não um script.
 
 [![CI](https://github.com/vinicmorandi/docpipe/actions/workflows/ci.yml/badge.svg)](https://github.com/vinicmorandi/docpipe/actions/workflows/ci.yml)
 
-> **Status:** 🚧 etapas 1–3 concluídas + página de demo no ar em `/` (upload com
-> drag & drop, polling de status, JSON extraído com confidences e métricas).
-> Falta fechar a etapa 4: deploy — ver [Roteiro](#roteiro).
+> **Status:** 🚧 pipeline completo, demo em `/`, golden set com
+> [resultados versionados](eval/results/history.md) e E2E no CI. Falta só o
+> deploy para fechar a etapa 4 — ver [Roteiro](#roteiro).
 
 ![docpipe demo](docs/demo.gif)
 
@@ -24,6 +24,9 @@ flowchart LR
   W --> E[2. Extrai<br/>LLM: JSON estruturado]
   W --> V[3. Valida<br/>Zod — reprova → retry c/ feedback]
   W --> P[(Postgres via Prisma)]
+  W -.falha de infra.-> RT[[.retry: TTL + dead-letter]]
+  RT -.volta.-> Q
+  RT -.esgotou as tentativas.-> DLQ[[.dlq]]
   API[GET /documents/:id] --> P
   R[POST /documents/:id/review] --> P
 ```
@@ -83,6 +86,8 @@ Endpoints de infra:
 ## API
 
 Sem autenticação — é uma demo; em produção entraria auth de verdade na borda.
+O upload tem limites configuráveis por ambiente (desligados por padrão): ver
+[Guardrails da demo](#guardrails-da-demo).
 
 | Rota | O que faz |
 |---|---|
@@ -90,12 +95,26 @@ Sem autenticação — é uma demo; em produção entraria auth de verdade na bo
 | `GET /documents` | Histórico (mais recentes primeiro; `?limit=1–100`, default 20), com extração incluída. |
 | `GET /documents/:id` | Status (`QUEUED → PROCESSING → DONE/FAILED`), tipo classificado, dados extraídos (`extraction.data`), `confidences` por atributo, flag `needsReview`, tokens usados e motivo de falha (`error`). |
 | `POST /documents/:id/review` | Correção humana: valida o body contra o **mesmo schema Zod** da extração, guarda o par original/corrigido (auditável) e limpa o `needsReview`. |
-| `GET /metrics` | Documentos por status/tipo, pendências de revisão, tokens totais e custo estimado (USD). |
+| `GET /metrics` | Documentos por status/tipo, pendências de revisão, tokens totais, custo estimado (USD) e profundidade da DLQ. |
+| `GET /health` | Liveness + limites da demo em vigor (o front avisa antes de o upload falhar). |
 
 ```bash
 curl -F "file=@nota.pdf" http://localhost:3000/documents
 # → {"id":"…","status":"QUEUED","deduplicated":false,…}
 ```
+
+### Guardrails da demo
+
+| Env | Default | O que faz |
+|---|---|---|
+| `DEMO_UPLOADS_ENABLED` | `true` | Kill switch: `false` → `POST /documents` responde 503 |
+| `DEMO_RATE_LIMIT_PER_IP_PER_HOUR` | `0` | Uploads por IP por hora (`0` = ilimitado) → 429 |
+| `DEMO_MAX_UPLOADS_PER_DAY` | `0` | Teto global de documentos por dia (`0` = ilimitado) → 429 |
+| `TRUST_PROXY` | `0` | Nº de proxies a confiar; sem isso `req.ip` é o do load balancer |
+
+Os defaults liberam tudo de propósito: local, `pnpm eval` e CI não podem
+esbarrar em teto. No deploy da demo é que se liga — algo como `10` por IP/hora
+e `200` por dia. `GET /health` devolve os limites em vigor.
 
 ## Layout do monorepo
 
@@ -112,6 +131,7 @@ docpipe/
 │  ├─ queue/      # adapter de fila atrás de porta (RabbitMQ → SQS)
 │  └─ storage/    # adapter de storage atrás de porta (MinIO → S3)
 ├─ prisma/        # schema + migrations
+├─ eval/          # golden set + resultados versionados de cada rodada
 ├─ docker-compose.yml
 └─ .github/workflows/ci.yml
 ```
@@ -127,7 +147,8 @@ docpipe/
 | `pnpm build:web` | Typecheck + build do front-end |
 | `pnpm lint` | ESLint (--fix) |
 | `pnpm test` | Testes unitários (Jest) |
-| `pnpm eval` | Roda o golden set contra o pipeline real e mede acurácia (requer API+worker+OPENAI_API_KEY) |
+| `pnpm test:e2e` | E2E: API + worker contra a infra do Compose, com LLM stub (não gasta chave) |
+| `pnpm eval` | Roda o golden set contra o pipeline real, mede acurácia e grava o resultado (requer API+worker+OPENAI_API_KEY) |
 | `pnpm prisma:migrate` | Cria/aplica migration |
 | `pnpm prisma:studio` | UI do banco |
 
@@ -147,17 +168,81 @@ docpipe/
 4. **Confiança** ✅ — o LLM devolve `confidence` (0–1) por atributo; qualquer uma
    abaixo de `CONFIDENCE_THRESHOLD` (default 0.7) → `needsReview: true`, limpo
    pela revisão humana.
-5. **Golden set** ✅ — 12 documentos sintéticos (sem dados reais) em
+5. **Golden set + histórico** ✅ — 13 documentos sintéticos (sem dados reais) em
    [eval/golden-set.json](eval/golden-set.json); `pnpm eval` gera os PDFs, roda o
-   pipeline real e mede a acurácia campo a campo.
+   pipeline real, mede a acurácia campo a campo e **grava o resultado** em
+   [eval/results/](eval/results/history.md). Ver [Avaliação](#avaliação).
 6. **Schema pro LLM ≠ schema de validação** — o structured output vai sem
    regex/formats (suporte irregular no modo strict); a validação semântica
    (datas ISO, moeda ISO 4217) roda no nosso Zod — e é a reprovação dela que
    alimenta o retry com feedback.
+7. **DLQ com backoff** ✅ — falha de infra (storage/banco fora do ar) reenfileira
+   até `QUEUE_MAX_ATTEMPTS` com `QUEUE_RETRY_DELAY_MS` de atraso e só então cai
+   na `<fila>.dlq`, com o primeiro e o último erro nos headers; mensagem
+   malformada vai direto pra DLQ, porque reprocessar o mesmo payload nunca muda
+   de resultado. O atraso vem de uma fila auxiliar com TTL que dead-letter de
+   volta pra principal — assim a fila principal **nunca muda de argumentos** e
+   não colide com filas já declaradas. A profundidade da DLQ aparece no
+   `/metrics` e na demo: fila terminal invisível é fila terminal esquecida.
+8. **Guardrails da demo pública** ✅ — a API é aberta e cada upload gasta tokens
+   de uma chave real. `POST /documents` (só ela) passa por limite por IP/hora,
+   teto diário global e kill switch. Tudo **desligado por padrão** (`0` =
+   ilimitado) para não atrapalhar dev/eval/CI: quem liga é o ambiente do
+   deploy. A janela por IP é in-memory de propósito — uma instância só; com
+   réplicas isso vira Redis, mas aí já não é mais uma demo.
+9. **Timeout explícito no LLM** ✅ — o default do SDK da OpenAI é 10 min e 2
+   retries; como o worker usa `prefetch(1)`, uma requisição pendurada trava a
+   fila inteira por até meia hora. Foi exatamente o que aconteceu numa rodada
+   do eval. Agora `OPENAI_TIMEOUT_MS` (90s) transforma o travamento em falha
+   com motivo.
 
 ## What I'd do differently at scale
 
-Batching de requisições ao LLM · cache de resultados por hash · DLQ para falhas · multi-tenant + auth real · storage/fila gerenciados (S3 + SQS). _(discussão, não implementado na v1)_
+Batching de requisições ao LLM · cache de resultados por hash · multi-tenant +
+auth real · storage/fila gerenciados (S3 + SQS) · rate limit distribuído
+(Redis) no lugar da janela in-memory. _(discussão, não implementado na v1)_
+
+## Avaliação
+
+`pnpm eval` é o teste de qualidade do pipeline: gera os PDFs do golden set,
+manda pela API de verdade, espera o worker e compara campo a campo com o
+esperado. Cada rodada completa vira um arquivo em `eval/results/` e uma linha
+em [eval/results/history.md](eval/results/history.md):
+
+| Data | Modelo | Prompt | Casos | Campos | Acurácia | Tokens | Custo |
+|---|---|---|---|---|---|---|---|
+| 2026-08-16 | `gpt-5-mini-2025-08-07` | `8384dc4d` | 13/13 | 104/104 | 100% | 28.176 | US$ 0,0311 |
+
+Duas decisões que fazem o número significar alguma coisa:
+
+- **Cada rodada reprocessa de verdade.** A idempotência por sha256 faria a
+  segunda rodada só reler o banco — um eval que não reexecuta o pipeline não
+  mede prompt nenhum. Por isso o gerador injeta um comentário PDF com o id da
+  rodada: muda o hash do arquivo sem mudar uma vírgula do que o modelo lê.
+  (`--reuse` pula isso quando você só quer reler o resultado anterior.)
+- **A coluna `Prompt` é o sha256 de
+  [prompts.ts](apps/worker/src/processing/prompts.ts)**, onde vivem todos os
+  prompts do pipeline. Rodadas com fingerprints diferentes mediram prompts
+  diferentes — é o que separa "melhorei o prompt" de "o modelo estava de bom
+  humor". Rodada parcial (`--only`) não entra no histórico.
+
+## Testes
+
+| Camada | O quê |
+|---|---|
+| Unit | 44 testes: validadores, classificador/extrator com LLM mockado, retry, decisão de DLQ, limites da demo |
+| E2E | `pnpm test:e2e` sobe API + worker contra **Postgres, RabbitMQ e MinIO reais** (o mesmo `docker compose` do README) e só troca o LLM por um stub determinístico — upload → fila → worker → `DONE`, review, dedup, tipo fora do MVP e `/metrics` |
+| Eval | O golden set acima, contra o modelo de verdade |
+
+O E2E roda no CI a cada push, sem gastar chave da OpenAI. É a razão prática de
+o LLM estar atrás de uma porta: dá pra trocar só ele e exercitar o resto de
+ponta a ponta.
+
+> Detalhe do harness: `pnpm test:e2e` chama o Jest com
+> `--experimental-vm-modules` porque o `FileTypeValidator` do Nest confere o
+> magic number importando o `file-type` (ESM) dinamicamente — sem a flag, o
+> import falha dentro da VM do Jest e **todo upload vira 422** num pipeline que
+> funciona perfeitamente fora dele.
 
 ## Roteiro
 
@@ -167,7 +252,7 @@ Batching de requisições ao LLM · cache de resultados por hash · DLQ para fal
 | 1 | Upload → S3 → fila (idempotência, worker consumindo, testes unit) | ✅ |
 | 2 | Worker: classificação + extração + Zod + retry c/ feedback + persistência (recibo ponta a ponta) | ✅ |
 | 3 | Outros 2 tipos, confidence/needs_review, review, `/metrics`, golden set + eval | ✅ |
-| 4 | Página de demo ✅ · README com GIF ✅ · badge CI ✅ · deploy (Railway/Fly.io) ⬜ | 🔶 |
+| 4 | Página de demo ✅ · README com GIF ✅ · badge CI ✅ · eval versionado ✅ · E2E no CI ✅ · DLQ ✅ · guardrails da demo ✅ · deploy ⬜ | 🔶 |
 
 ## Licença
 

@@ -38,5 +38,52 @@ jobs:
 
       - name: Unit tests
         run: pnpm test
-    # E2E (sobe docker-compose + upload de doc do golden set) roda manual/local
-    # por enquanto — ver README.
+
+  e2e:
+    name: e2e (compose + LLM stub)
+    runs-on: ubuntu-latest
+
+    # Mesmo docker-compose.yml do desenvolvimento: se o E2E passa, o comando do
+    # README também sobe. O único ponto falso é o LLM, trocado na porta pelo
+    # StubLlmService — o CI roda o pipeline inteiro sem gastar chave da OpenAI.
+    env:
+      DATABASE_URL: postgresql://docpipe:docpipe@localhost:5432/docpipe?schema=public
+      RABBITMQ_URL: amqp://docpipe:docpipe@localhost:5672
+      QUEUE_DOCUMENTS: documents.process
+      MINIO_ENDPOINT: localhost
+      MINIO_PORT: '9000'
+      MINIO_USE_SSL: 'false'
+      MINIO_ACCESS_KEY: docpipe
+      MINIO_SECRET_KEY: docpipe123
+      MINIO_BUCKET: documents
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prisma generate
+        run: pnpm prisma generate
+
+      - name: Sobe a infra (Postgres, RabbitMQ, MinIO)
+        run: docker compose up -d --wait
+
+      - name: Aplica as migrations
+        run: pnpm prisma migrate deploy
+
+      - name: E2E (upload → fila → worker → DONE)
+        run: pnpm test:e2e
+
+      - name: Logs da infra em caso de falha
+        if: failure()
+        run: docker compose logs --tail=100

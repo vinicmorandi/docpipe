@@ -15,6 +15,12 @@ async function bootstrap(): Promise<void> {
   // quando o build do front não existe.
   app.useStaticAssets(WEB_DIST, { index: false });
 
+  // Atrás de proxy/load balancer, req.ip só é o IP real do cliente com isto
+  // ligado — e é nele que o limite por IP da demo se apoia. Number = quantos
+  // proxies confiar; fica desligado local, onde não há nenhum.
+  const trustProxy = parseInt(config.get<string>('TRUST_PROXY', '0'), 10);
+  if (trustProxy > 0) app.set('trust proxy', trustProxy);
+
   const swaggerConfig = new DocumentBuilder()
     .setTitle('docpipe')
     .setDescription('Pipeline de extração de documentos com LLM')

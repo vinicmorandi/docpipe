@@ -3,16 +3,27 @@
  * Avaliação do pipeline contra o golden set (eval/golden-set.json).
  *
  * Para cada caso: gera um PDF sintético, envia pro POST /documents, espera o
- * worker terminar (polling) e compara o resultado com o esperado.
+ * worker terminar (polling) e compara o resultado com o esperado. No fim grava
+ * eval/results/<data>-<modelo>.json e reconstrói eval/results/history.md — é
+ * essa série que permite comparar acurácia entre versões de prompt.
  *
  * Pré-requisitos: docker compose up -d, API e worker rodando, OPENAI_API_KEY no .env.
- * Uso: pnpm eval [--only <nome-parcial>]
+ * Uso: pnpm eval [--only <nome-parcial>] [--reuse]
+ *   --reuse  não força reprocessamento: reaproveita o que já está no banco
+ *            (rápido e sem custo, mas não testa o pipeline de novo).
  */
-import { readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const resultsDir = resolve(root, 'eval', 'results');
 
 // --- config (.env minimalista, sem dependência de dotenv) ---
 const env = {};
@@ -27,9 +38,25 @@ try {
 const API_URL = process.env.API_URL ?? `http://localhost:${env.PORT ?? 3000}`;
 const POLL_INTERVAL_MS = 2000;
 const TIMEOUT_MS = 180_000;
+const PROMPT_COST_PER_1M = parseFloat(env.LLM_PROMPT_COST_PER_1M ?? '0.15');
+const COMPLETION_COST_PER_1M = parseFloat(
+  env.LLM_COMPLETION_COST_PER_1M ?? '0.60',
+);
+
+/**
+ * Fingerprint dos prompts em vigor. Rodadas com fingerprints diferentes não são
+ * comparáveis campo a campo — é exatamente o que se quer enxergar no histórico.
+ */
+function promptFingerprint() {
+  const file = resolve(root, 'apps/worker/src/processing/prompts.ts');
+  return createHash('sha256')
+    .update(readFileSync(file))
+    .digest('hex')
+    .slice(0, 12);
+}
 
 // --- gerador de PDF de 1 página com texto (Helvetica, encoding padrão) ---
-function makePdf(lines) {
+function makePdf(lines, nonce) {
   const esc = (s) =>
     s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
   const text = lines.map((l) => `(${esc(l)}) Tj T*`).join('\n');
@@ -41,7 +68,11 @@ function makePdf(lines) {
     '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
     `<</Length ${stream.length}>>\nstream\n${stream}\nendstream`,
   ];
+  // Comentário PDF com o id da rodada: muda o sha256 do arquivo (e portanto
+  // fura a idempotência, forçando reprocessamento real) sem mudar uma vírgula
+  // do que o modelo lê — comentário não é conteúdo renderizado.
   let pdf = '%PDF-1.4\n';
+  if (nonce) pdf += `%docpipe-run ${nonce}\n`;
   const offsets = [];
   objects.forEach((body, i) => {
     offsets.push(pdf.length);
@@ -114,11 +145,11 @@ async function api(path, options = {}) {
   return res.json();
 }
 
-async function runCase(c) {
+async function runCase(c, nonce) {
   const form = new FormData();
   form.append(
     'file',
-    new Blob([makePdf(c.lines)], { type: 'application/pdf' }),
+    new Blob([makePdf(c.lines, nonce)], { type: 'application/pdf' }),
     `${c.name}.pdf`,
   );
   const uploaded = await api('/documents', { method: 'POST', body: form });
@@ -133,43 +164,168 @@ async function runCase(c) {
   // GET final sempre: a resposta do POST (ex.: dedup de doc já DONE) não
   // inclui a extraction — só o GET traz o documento completo.
   doc = await api(`/documents/${uploaded.id}`);
-  return gradeCase(c, doc);
+  return { doc, reused: uploaded.deduplicated === true };
+}
+
+// --- persistência dos resultados ---
+const slug = (s) => s.replace(/[^a-zA-Z0-9._-]/g, '-');
+
+function writeRun(run) {
+  mkdirSync(resultsDir, { recursive: true });
+  const stamp = run.startedAt.slice(0, 16).replace(/[:T]/g, '-');
+  const file = resolve(resultsDir, `${stamp}-${slug(run.model)}.json`);
+  writeFileSync(file, `${JSON.stringify(run, null, 2)}\n`);
+  return file;
+}
+
+/** Reconstrói a tabela histórica a partir de todos os runs gravados. */
+function writeHistory() {
+  const runs = readdirSync(resultsDir)
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => JSON.parse(readFileSync(resolve(resultsDir, f), 'utf8')))
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+
+  const rows = runs.map((r) => {
+    const date = r.startedAt.slice(0, 10);
+    const cases = `${r.totals.casesPassed}/${r.totals.cases}`;
+    const fields = `${r.totals.fieldsOk}/${r.totals.fields}`;
+    const tokens = r.usage.promptTokens + r.usage.completionTokens;
+    return `| ${date} | \`${r.model}\` | \`${r.promptFingerprint}\` | ${cases} | ${fields} | ${r.totals.accuracy}% | ${tokens.toLocaleString('en-US')} | US$ ${r.usage.estimatedCostUsd.toFixed(4)} |`;
+  });
+
+  const md = `# Histórico do eval
+
+Gerado por \`pnpm eval\` — uma linha por rodada. \`prompt\` é o sha256 curto de
+\`apps/worker/src/processing/prompts.ts\`: rodadas com fingerprints diferentes
+mediram prompts diferentes.
+
+| Data | Modelo | Prompt | Casos | Campos | Acurácia | Tokens | Custo |
+|---|---|---|---|---|---|---|---|
+${rows.join('\n')}
+`;
+  writeFileSync(resolve(resultsDir, 'history.md'), md);
 }
 
 // --- main ---
 const only = process.argv.includes('--only')
   ? process.argv[process.argv.indexOf('--only') + 1]
   : null;
+// Sem --reuse cada rodada gera arquivos inéditos: a idempotência por sha256
+// faria a 2ª rodada só reler o banco, e um eval que não reexecuta o pipeline
+// não mede prompt nenhum.
+const nonce = process.argv.includes('--reuse') ? null : randomUUID();
 const { cases } = JSON.parse(
   readFileSync(resolve(root, 'eval', 'golden-set.json'), 'utf8'),
 );
 const selected = only ? cases.filter((c) => c.name.includes(only)) : cases;
 
-console.log(`docpipe eval — ${selected.length} caso(s) contra ${API_URL}\n`);
+const startedAt = new Date().toISOString();
+console.log(
+  `docpipe eval — ${selected.length} caso(s) contra ${API_URL}` +
+    `${nonce ? '' : ' (--reuse: sem reprocessar)'}\n`,
+);
 
+const results = [];
 let totalChecks = 0;
 let totalOk = 0;
 let failures = 0;
+let promptTokens = 0;
+let completionTokens = 0;
+let model = env.OPENAI_MODEL ?? 'desconhecido';
 
 for (const c of selected) {
+  const startedCase = Date.now();
   try {
-    const checks = await runCase(c);
+    const { doc, reused } = await runCase(c, nonce);
+    const checks = gradeCase(c, doc);
     const ok = checks.filter((ch) => ch.ok).length;
     totalChecks += checks.length;
     totalOk += ok;
-    const icon = ok === checks.length ? 'PASS' : 'PARTIAL';
+    promptTokens += doc.extraction?.promptTokens ?? 0;
+    completionTokens += doc.extraction?.completionTokens ?? 0;
+    if (doc.extraction?.model) model = doc.extraction.model;
     if (ok !== checks.length) failures++;
-    console.log(`[${icon}] ${c.name} — ${ok}/${checks.length}`);
+
+    results.push({
+      name: c.name,
+      expectedType: c.expectedType,
+      status: doc.status,
+      passed: ok === checks.length,
+      fieldsOk: ok,
+      fields: checks.length,
+      retries: doc.extraction?.retries ?? null,
+      needsReview: doc.needsReview,
+      reused,
+      durationMs: Date.now() - startedCase,
+      failedChecks: checks
+        .filter((ch) => !ch.ok)
+        .map(({ field, got }) => ({ field, got })),
+    });
+
+    console.log(
+      `[${ok === checks.length ? 'PASS' : 'PARTIAL'}] ${c.name} — ${ok}/${checks.length}`,
+    );
     for (const ch of checks.filter((x) => !x.ok)) {
       console.log(`    ✗ ${ch.field}: obtido=${JSON.stringify(ch.got)}`);
     }
   } catch (error) {
     failures++;
+    results.push({
+      name: c.name,
+      expectedType: c.expectedType,
+      status: 'ERROR',
+      passed: false,
+      fieldsOk: 0,
+      fields: 0,
+      error: error.message,
+      durationMs: Date.now() - startedCase,
+    });
     console.log(`[ERROR] ${c.name} — ${error.message}`);
   }
 }
 
-const accuracy = totalChecks ? ((totalOk / totalChecks) * 100).toFixed(1) : '0';
+const accuracy = totalChecks
+  ? Number(((totalOk / totalChecks) * 100).toFixed(1))
+  : 0;
+const estimatedCostUsd = Number(
+  (
+    (promptTokens / 1_000_000) * PROMPT_COST_PER_1M +
+    (completionTokens / 1_000_000) * COMPLETION_COST_PER_1M
+  ).toFixed(6),
+);
+
+const run = {
+  startedAt,
+  finishedAt: new Date().toISOString(),
+  model,
+  promptFingerprint: promptFingerprint(),
+  reprocessed: nonce !== null,
+  subset: only,
+  totals: {
+    cases: selected.length,
+    casesPassed: selected.length - failures,
+    fields: totalChecks,
+    fieldsOk: totalOk,
+    accuracy,
+  },
+  usage: { promptTokens, completionTokens, estimatedCostUsd },
+  cases: results,
+};
+
 console.log(`\nAcurácia de campos: ${totalOk}/${totalChecks} (${accuracy}%)`);
+console.log(
+  `Tokens: ${promptTokens + completionTokens} · custo estimado US$ ${estimatedCostUsd.toFixed(4)}`,
+);
+
+// Rodada parcial (--only) não entra no histórico: a série compara rodadas
+// completas, e meia dúzia de casos escolhidos a dedo distorceria a acurácia.
+if (only) {
+  console.log('Rodada parcial (--only): resultado não gravado no histórico.');
+} else {
+  const file = writeRun(run);
+  writeHistory();
+  console.log(`Resultado gravado em ${file.replace(root, '.')}`);
+}
+
 console.log(failures === 0 ? 'Golden set: tudo verde ✔' : `${failures} caso(s) com falha`);
 process.exit(failures === 0 ? 0 : 1);
