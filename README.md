@@ -58,8 +58,8 @@ pnpm install
 cp .env.example .env   # defina OPENAI_API_KEY — sem ela o worker boota, mas
                        # todo documento falha com erro explicativo
 
-# 4. Gera o Prisma Client
-pnpm prisma:generate
+# 4. Aplica as migrations (o Prisma Client já é gerado no install)
+pnpm prisma:migrate
 
 # 5. Builda o front-end da demo (React/Vite → apps/web/dist, servido pela API)
 pnpm build:web
