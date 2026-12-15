@@ -75,7 +75,7 @@ jobs:
       - name: Prisma generate
         run: pnpm prisma generate
 
-      - name: Sobe a infra (Postgres, RabbitMQ, MinIO)
+      - name: Sobe a infra (Postgres, RabbitMQ, storage S3)
         run: docker compose up -d --wait
 
       - name: Aplica as migrations

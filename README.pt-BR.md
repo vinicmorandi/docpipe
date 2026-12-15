@@ -50,7 +50,7 @@ NestJS · Prisma + PostgreSQL · RabbitMQ · MinIO (S3-compatible) · OpenAI (st
 ## Quickstart
 
 ```bash
-# 1. Infra local (Postgres, RabbitMQ, MinIO)
+# 1. Infra local (Postgres, RabbitMQ, storage S3 via RustFS)
 docker compose up -d
 
 # 2. Dependências
@@ -83,7 +83,7 @@ Endpoints de infra:
 | API / Swagger | http://localhost:3000/api |
 | Health | http://localhost:3000/health |
 | RabbitMQ (painel) | http://localhost:15672 — docpipe / docpipe |
-| MinIO (console) | http://localhost:9001 — docpipe / docpipe123 |
+| RustFS (S3 console) | http://localhost:9001/rustfs/console/ — docpipe / docpipe123 |
 
 ## API
 
@@ -234,7 +234,7 @@ Duas decisões que fazem o número significar alguma coisa:
 | Camada | O quê |
 |---|---|
 | Unit | 44 testes: validadores, classificador/extrator com LLM mockado, retry, decisão de DLQ, limites da demo |
-| E2E | `pnpm test:e2e` sobe API + worker contra **Postgres, RabbitMQ e MinIO reais** (o mesmo `docker compose` do README) e só troca o LLM por um stub determinístico — upload → fila → worker → `DONE`, review, dedup, tipo fora do MVP e `/metrics` |
+| E2E | `pnpm test:e2e` sobe API + worker contra **Postgres, RabbitMQ e storage S3 (RustFS) reais** (o mesmo `docker compose` do README) e só troca o LLM por um stub determinístico — upload → fila → worker → `DONE`, review, dedup, tipo fora do MVP e `/metrics` |
 | Eval | O golden set acima, contra o modelo de verdade |
 
 O E2E roda no CI a cada push, sem gastar chave da OpenAI. É a razão prática de

@@ -50,7 +50,7 @@ NestJS · Prisma + PostgreSQL · RabbitMQ · MinIO (S3-compatible) · OpenAI (st
 ## Quickstart
 
 ```bash
-# 1. Local infrastructure (Postgres, RabbitMQ, MinIO)
+# 1. Local infrastructure (Postgres, RabbitMQ, S3 storage via RustFS)
 docker compose up -d
 
 # 2. Dependencies
@@ -83,7 +83,7 @@ Infrastructure endpoints:
 | API / Swagger | http://localhost:3000/api |
 | Health | http://localhost:3000/health |
 | RabbitMQ (dashboard) | http://localhost:15672 — docpipe / docpipe |
-| MinIO (console) | http://localhost:9001 — docpipe / docpipe123 |
+| RustFS (S3 console) | http://localhost:9001/rustfs/console/ — docpipe / docpipe123 |
 
 ## API
 
@@ -238,7 +238,7 @@ Two decisions make the number mean something:
 | Layer | What |
 |---|---|
 | Unit | Validators, classifier and extractor with a mocked LLM, retry, the DLQ decision, demo limits |
-| E2E | `pnpm test:e2e` runs API + worker against **real Postgres, RabbitMQ and MinIO** (the same `docker compose` as the Quickstart) and swaps only the LLM for a deterministic stub: upload → queue → worker → `DONE`, review, dedup, an out-of-scope type and `/metrics` |
+| E2E | `pnpm test:e2e` runs API + worker against **real Postgres, RabbitMQ and S3 storage (RustFS)** (the same `docker compose` as the Quickstart) and swaps only the LLM for a deterministic stub: upload → queue → worker → `DONE`, review, dedup, an out-of-scope type and `/metrics` |
 | Eval | The golden set above, against the real model |
 
 E2E runs in CI on every push without spending an OpenAI key. That is the
