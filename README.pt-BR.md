@@ -79,7 +79,7 @@ Endpoints de infra:
 
 | Serviço | URL |
 |---|---|
-| **Demo (upload + status)** | http://localhost:3000 |
+| **Mesa de revisão (upload, documento, campos)** | http://localhost:3000 |
 | API / Swagger | http://localhost:3000/api |
 | Health | http://localhost:3000/health |
 | RabbitMQ (painel) | http://localhost:15672 — docpipe / docpipe |
@@ -96,6 +96,7 @@ O upload tem limites configuráveis por ambiente (desligados por padrão): ver
 | `POST /documents` | Upload (multipart, campo `file`: PDF/JPEG/PNG/WebP até 10 MB) → armazena no MinIO, registra no Postgres e enfileira. Idempotente por sha256: reenviar o mesmo arquivo devolve o registro existente com `deduplicated: true`. |
 | `GET /documents` | Histórico (mais recentes primeiro; `?limit=1–100`, default 20), com extração incluída. |
 | `GET /documents/:id` | Status (`QUEUED → PROCESSING → DONE/FAILED`), tipo classificado, dados extraídos (`extraction.data`), `confidences` por atributo, flag `needsReview`, tokens usados e motivo de falha (`error`). |
+| `GET /documents/:id/file` | O arquivo original, inline, para a mesa de revisão mostrar ao lado dos campos extraídos. |
 | `POST /documents/:id/review` | Correção humana: valida o body contra o **mesmo schema Zod** da extração, guarda o par original/corrigido (auditável) e limpa o `needsReview`. |
 | `GET /metrics` | Documentos por status/tipo, pendências de revisão, tokens totais, custo estimado (USD) e profundidade da DLQ. |
 | `GET /health` | Liveness + limites da demo em vigor (o front avisa antes de o upload falhar). |

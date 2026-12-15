@@ -79,7 +79,7 @@ Infrastructure endpoints:
 
 | Service | URL |
 |---|---|
-| **Demo (upload + status)** | http://localhost:3000 |
+| **Review desk (upload, document, fields)** | http://localhost:3000 |
 | API / Swagger | http://localhost:3000/api |
 | Health | http://localhost:3000/health |
 | RabbitMQ (dashboard) | http://localhost:15672 — docpipe / docpipe |
@@ -96,6 +96,7 @@ edge. Uploads have per-environment limits, off by default; see
 | `POST /documents` | Upload (multipart, field `file`: PDF/JPEG/PNG/WebP up to 10 MB). Stores it in MinIO, records it in Postgres and enqueues it. Idempotent by sha256: sending the same file again returns the existing record with `deduplicated: true`. |
 | `GET /documents` | History (newest first; `?limit=1–100`, default 20), extraction included. |
 | `GET /documents/:id` | Status (`QUEUED → PROCESSING → DONE/FAILED`), classified type, extracted data (`extraction.data`), per-field `confidences`, the `needsReview` flag, tokens used and the failure reason (`error`). |
+| `GET /documents/:id/file` | The original file, inline, so the review desk can show it next to the extracted fields. |
 | `POST /documents/:id/review` | Human correction: validates the body against the **same Zod schema** as the extraction, keeps the original/corrected pair (auditable) and clears `needsReview`. |
 | `GET /metrics` | Documents by status and type, pending reviews, total tokens, estimated cost (USD) and DLQ depth. |
 | `GET /health` | Liveness plus the demo limits in force (the front end warns before an upload would fail). |
