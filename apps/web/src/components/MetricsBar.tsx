@@ -1,59 +1,36 @@
-import type { Metrics } from './../types';
+import type { Metrics } from '../types';
 
-const NUM = 'font-din text-[15px] font-bold text-ink';
+function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className={`m-0 text-[15px] font-semibold tabular-nums ${tone ?? ''}`}>{value}</dd>
+    </div>
+  );
+}
 
 export function MetricsBar({ metrics }: { metrics: Metrics | null }) {
+  if (!metrics) {
+    return <p className="m-0 text-xs text-muted">Métricas indisponíveis.</p>;
+  }
+
+  const tokens = metrics.tokens.prompt + metrics.tokens.completion;
+  const deadLetters = metrics.deadLetter?.messages ?? 0;
+
   return (
-    <div className="shadow-tag relative mt-[52px] flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5 border-[1.5px] border-edge bg-sheet px-5 pt-[18px] pb-3.5 font-mono text-[11px] text-muted">
-      <span className="font-din absolute -top-2 left-3 bg-sheet px-2 text-[10px] font-bold tracking-[0.18em] uppercase text-brand">
-        Manifesto
-      </span>
-      {!metrics ? (
-        <span>métricas indisponíveis</span>
-      ) : (
-        <>
-          <span>
-            <b className={NUM}>{metrics.documents.total}</b> volumes
-          </span>
-          <span>·</span>
-          <span>
-            <b className={NUM}>{metrics.documents.byStatus.DONE ?? 0}</b>{' '}
-            entregues
-          </span>
-          {metrics.documents.needsReview > 0 && (
-            <>
-              <span>·</span>
-              <span>
-                <b className={NUM}>{metrics.documents.needsReview}</b> p/
-                conferência
-              </span>
-            </>
-          )}
-          <span>·</span>
-          <span>
-            <b className={NUM}>
-              {(
-                metrics.tokens.prompt + metrics.tokens.completion
-              ).toLocaleString('pt-BR')}
-            </b>{' '}
-            tokens
-          </span>
-          <span>·</span>
-          <span>
-            ≈{' '}
-            <b className={NUM}>US$ {metrics.estimatedCostUsd.toFixed(4)}</b>
-          </span>
-          {/* Fila terminal: some quando está zerada, que é o normal. */}
-          {(metrics.deadLetter?.messages ?? 0) > 0 && (
-            <>
-              <span>·</span>
-              <span className="text-brand">
-                <b className={NUM}>{metrics.deadLetter.messages}</b> extraviados
-              </span>
-            </>
-          )}
-        </>
+    <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 rounded-[10px] border border-line bg-panel p-4">
+      <Stat label="Documentos" value={metrics.documents.total.toLocaleString('pt-BR')} />
+      <Stat
+        label="Para conferir"
+        value={metrics.documents.needsReview.toLocaleString('pt-BR')}
+        tone={metrics.documents.needsReview > 0 ? 'text-warn-ink' : undefined}
+      />
+      <Stat label="Tokens" value={tokens.toLocaleString('pt-BR')} />
+      <Stat label="Custo estimado" value={`US$ ${metrics.estimatedCostUsd.toFixed(4)}`} />
+      {/* Fila terminal: só aparece quando tem algo nela, que não é o normal. */}
+      {deadLetters > 0 && (
+        <Stat label="Na fila de falhas" value={deadLetters.toLocaleString('pt-BR')} tone="text-bad" />
       )}
-    </div>
+    </dl>
   );
 }
