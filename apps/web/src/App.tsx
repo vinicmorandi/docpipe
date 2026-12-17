@@ -1,38 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  getDocument,
-  getMetrics,
-  listDocuments,
-  uploadDocument,
-} from './api';
-import { DocumentCard } from './components/DocumentCard';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getDocument, getMetrics, listDocuments, uploadDocument } from './api';
+import { DocumentList } from './components/DocumentList';
+import { DocumentViewer } from './components/DocumentViewer';
 import { DropZone } from './components/DropZone';
+import { FieldPanel } from './components/FieldPanel';
 import { MetricsBar } from './components/MetricsBar';
+import { docState, TYPE_LABEL, type DocState } from './labels';
 import type { DocumentResponse, DocumentType, Metrics } from './types';
 
 const POLL_MS = 2000;
-// Volume preso na fila (ex.: worker parado) não merece polling eterno.
+// Documento preso na fila (ex.: worker parado) não merece polling eterno.
 const MAX_POLLS = 90; // ~3 minutos
 const PAGE_SIZE = 30;
 const MAX_LIMIT = 100; // teto do GET /documents
 
-type StatusFilter = 'ALL' | 'TRANSIT' | 'DELIVERED' | 'LOST' | 'REVIEW';
-type TypeFilter = 'ALL' | DocumentType;
+type StateFilter = 'all' | DocState;
+type TypeFilter = 'all' | DocumentType;
 
-const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
-  { key: 'ALL', label: 'TODOS' },
-  { key: 'TRANSIT', label: 'EM TRÂNSITO' },
-  { key: 'DELIVERED', label: 'ENTREGUES' },
-  { key: 'LOST', label: 'EXTRAVIADOS' },
-  { key: 'REVIEW', label: 'CONFERIR' },
-];
-
-const TYPE_FILTERS: { key: TypeFilter; label: string }[] = [
-  { key: 'ALL', label: 'TODOS' },
-  { key: 'RECEIPT', label: 'RECIBO' },
-  { key: 'RESUME', label: 'CURRÍCULO' },
-  { key: 'INVOICE', label: 'FATURA' },
-  { key: 'OTHER', label: 'OUTRO' },
+const STATE_FILTERS: { key: StateFilter; label: string }[] = [
+  { key: 'all', label: 'Todos' },
+  { key: 'review', label: 'Para conferir' },
+  { key: 'processing', label: 'Processando' },
+  { key: 'failed', label: 'Com falha' },
 ];
 
 interface Toast {
@@ -41,14 +30,17 @@ interface Toast {
   text: string;
 }
 
+const isReviewable = (doc: DocumentResponse) => docState(doc) === 'review';
+
 export function App() {
   const [docs, setDocs] = useState<DocumentResponse[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [uploading, setUploading] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('ALL');
+  const [stateFilter, setStateFilter] = useState<StateFilter>('all');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const timers = useRef(new Map<string, ReturnType<typeof setInterval>>());
   const toastSeq = useRef(0);
 
@@ -115,7 +107,9 @@ export function App() {
           deduplicated: prev.find((p) => p.id === doc.id)?.deduplicated,
         })),
       );
-      // Retoma o rastreio de volumes que ficaram no meio do caminho
+      // Abre na primeira pendência de conferência; sem nenhuma, no mais recente.
+      setSelectedId((current) => current ?? (history.find(isReviewable) ?? history[0])?.id ?? null);
+      // Retoma o acompanhamento de documentos que ficaram no meio do caminho
       history
         .filter((d) => d.status === 'QUEUED' || d.status === 'PROCESSING')
         .forEach((d) => pollUntilDone(d.id));
@@ -139,6 +133,7 @@ export function App() {
     try {
       const doc = await uploadDocument(file);
       upsertDoc(doc);
+      setSelectedId(doc.id);
       if (doc.status === 'DONE' || doc.status === 'FAILED') {
         // Dedup de doc já processado: a resposta do POST não traz a extraction
         upsertDoc(await getDocument(doc.id));
@@ -147,127 +142,167 @@ export function App() {
         pollUntilDone(doc.id);
       }
     } catch (error) {
-      showToast(
-        'err',
-        `Falha no recebimento: ${error instanceof Error ? error.message : error}`,
-      );
+      showToast('err', `Não deu para enviar: ${error instanceof Error ? error.message : error}`);
     } finally {
       setUploading(false);
     }
   };
 
-  const matchesFilters = (doc: DocumentResponse): boolean => {
-    const statusOk =
-      statusFilter === 'ALL' ||
-      (statusFilter === 'TRANSIT' &&
-        (doc.status === 'QUEUED' || doc.status === 'PROCESSING')) ||
-      (statusFilter === 'DELIVERED' && doc.status === 'DONE') ||
-      (statusFilter === 'LOST' && doc.status === 'FAILED') ||
-      (statusFilter === 'REVIEW' && doc.needsReview);
-    const typeOk = typeFilter === 'ALL' || doc.type === typeFilter;
-    return statusOk && typeOk;
+  const visible = docs.filter(
+    (doc) =>
+      (stateFilter === 'all' || docState(doc) === stateFilter) &&
+      (typeFilter === 'all' || doc.type === typeFilter),
+  );
+  const canLoadMore = docs.length >= limit && limit < MAX_LIMIT;
+  const selected = docs.find((d) => d.id === selectedId) ?? null;
+
+  // Fila de conferência, na ordem da lista: é o que o "‹ ›" e o "Salvar e
+  // próximo" percorrem.
+  const queue = useMemo(() => docs.filter(isReviewable), [docs]);
+  const queueIndex = selected ? queue.findIndex((d) => d.id === selected.id) : -1;
+
+  const nextInQueue = (fromId: string | null): string | null => {
+    const others = queue.filter((d) => d.id !== fromId);
+    if (others.length === 0) return null;
+    const at = queue.findIndex((d) => d.id === fromId);
+    // o próximo depois do atual; se o atual não está na fila, o primeiro
+    return (at === -1 ? others[0] : (queue[at + 1] ?? others[0])).id;
   };
 
-  const visible = docs.filter(matchesFilters);
-  const canLoadMore = docs.length >= limit && limit < MAX_LIMIT;
+  const step = (delta: 1 | -1) => {
+    if (queue.length === 0) return;
+    const at = queueIndex === -1 ? (delta === 1 ? -1 : 0) : queueIndex;
+    const next = queue[(at + delta + queue.length) % queue.length];
+    setSelectedId(next.id);
+  };
 
   return (
-    <div className="mx-auto max-w-[780px] px-6 pt-11 pb-20">
-      <header className="flex items-end justify-between border-b-[3px] border-ink pb-4">
-        <h1 className="flex items-center gap-2.5 text-[34px] leading-none font-bold tracking-wide uppercase">
-          <span className="inline-block h-3.5 w-3.5 bg-brand" aria-hidden="true" />
-          <span>
-            doc<span className="text-brand">pipe</span>
+    <div className="flex min-h-screen flex-col lg:h-screen">
+      <header className="flex flex-wrap items-center justify-between gap-3 bg-bar px-5 py-3 text-[#f3f5f7]">
+        <div className="flex items-baseline gap-3.5">
+          <h1 className="m-0 text-base font-bold">docpipe</h1>
+          <span className="text-[13px] text-bar-muted">Mesa de revisão</span>
+        </div>
+
+        <div className="flex items-center gap-2 text-sm">
+          <button
+            type="button"
+            aria-label="Documento anterior para conferir"
+            className="h-10 w-10 cursor-pointer rounded-lg border border-bar-line bg-transparent text-lg text-[#f3f5f7] disabled:opacity-40"
+            onClick={() => step(-1)}
+            disabled={queue.length === 0}
+          >
+            ‹
+          </button>
+          <span className="min-w-[10ch] text-center tabular-nums" aria-live="polite">
+            {queue.length === 0
+              ? 'Nada para conferir'
+              : queueIndex === -1
+                ? `${queue.length} para conferir`
+                : `${queueIndex + 1} de ${queue.length} para conferir`}
           </span>
-        </h1>
+          <button
+            type="button"
+            aria-label="Próximo documento para conferir"
+            className="h-10 w-10 cursor-pointer rounded-lg border border-bar-line bg-transparent text-lg text-[#f3f5f7] disabled:opacity-40"
+            onClick={() => step(1)}
+            disabled={queue.length === 0}
+          >
+            ›
+          </button>
+        </div>
+
         <a
           href="/api"
           target="_blank"
           rel="noopener noreferrer"
-          className="pb-0.5 font-mono text-[11.5px] tracking-wider text-muted hover:text-brand"
+          className="text-[13px] text-bar-muted hover:text-white"
         >
-          SWAGGER ↗
+          API (Swagger) ↗
         </a>
       </header>
-      <p className="mt-3.5 mb-9 max-w-[56ch] text-sm text-muted">
-        Recibos, currículos e faturas entram como volumes; saem classificados,
-        extraídos e validados. Rastreie cada etapa abaixo.
-      </p>
 
-      <DropZone onFile={handleUpload} busy={uploading} />
+      <main className="grid min-h-0 flex-1 gap-4 p-4 lg:grid-cols-[300px_minmax(0,1fr)_minmax(360px,420px)]">
+        <aside className="flex min-h-0 flex-col gap-4 lg:overflow-y-auto" aria-label="Documentos enviados">
+          <DropZone onFile={handleUpload} busy={uploading} />
 
-      <div className="mb-3.5 flex items-center gap-2.5 text-[11px] font-bold tracking-[0.2em] uppercase after:flex-1 after:border-t-[1.5px] after:border-soft after:content-['']">
-        Registro de volumes
-      </div>
-
-      <div className="mb-5 flex flex-wrap justify-between gap-x-5 gap-y-2">
-        {[
-          { filters: STATUS_FILTERS, active: statusFilter, set: setStatusFilter },
-          { filters: TYPE_FILTERS, active: typeFilter, set: setTypeFilter },
-        ].map((group, gi) => (
-          <div key={gi} className="flex flex-wrap gap-1.5">
-            {group.filters.map((f) => (
-              <button
-                key={f.key}
-                className={`cursor-pointer border-[1.5px] px-[11px] py-1 text-[10px] font-bold tracking-[0.12em] uppercase transition ${
-                  group.active === f.key
-                    ? 'border-ink bg-ink text-sheet'
-                    : 'border-transparent text-muted hover:border-edge hover:text-ink'
-                }`}
-                onClick={() => (group.set as (k: string) => void)(f.key)}
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar por situação">
+              {STATE_FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  aria-pressed={stateFilter === f.key}
+                  onClick={() => setStateFilter(f.key)}
+                  className={`cursor-pointer rounded-full border px-3 py-1 text-[13px] transition-colors ${
+                    stateFilter === f.key
+                      ? 'border-ink bg-ink text-white'
+                      : 'border-line bg-panel text-muted hover:text-ink'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-[13px] text-muted">
+              Tipo
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
+                className="flex-1 rounded-lg border border-line bg-panel px-2 py-1.5 text-[13px] text-ink"
               >
-                {f.label}
-              </button>
-            ))}
+                <option value="all">Todos</option>
+                {(Object.keys(TYPE_LABEL) as DocumentType[]).map((type) => (
+                  <option key={type} value={type}>
+                    {TYPE_LABEL[type]}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
-        ))}
-      </div>
 
-      {visible.length === 0 ? (
-        <p className="border-[1.5px] border-dashed border-soft py-7 text-center text-[11px] tracking-[0.18em] uppercase text-muted">
-          {docs.length === 0
-            ? 'Nenhum volume registrado'
-            : 'Nenhum volume com esses critérios'}
-        </p>
-      ) : (
-        visible.map((doc, index) => (
-          <DocumentCard
-            key={doc.id}
-            doc={doc}
-            defaultExpanded={
-              index < 2 ||
-              doc.status === 'QUEUED' ||
-              doc.status === 'PROCESSING' ||
-              doc.needsReview
-            }
-            onUpdated={(updated) => {
-              upsertDoc(updated);
-              void refreshMetrics();
-            }}
-            onToast={showToast}
+          <DocumentList
+            docs={visible}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            emptyText={docs.length === 0 ? 'Nenhum documento enviado ainda.' : 'Nenhum documento com esses filtros.'}
           />
-        ))
-      )}
 
-      {canLoadMore && (
-        <div className="my-2 text-center">
-          <button
-            className="btn"
-            onClick={() => setLimit((l) => Math.min(l + PAGE_SIZE, MAX_LIMIT))}
-          >
-            Carregar mais
-          </button>
-        </div>
-      )}
+          {canLoadMore && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setLimit((l) => Math.min(l + PAGE_SIZE, MAX_LIMIT))}
+            >
+              Carregar mais
+            </button>
+          )}
 
-      <MetricsBar metrics={metrics} />
+          <MetricsBar metrics={metrics} />
+        </aside>
 
-      <div className="fixed right-5 bottom-5 z-50 flex max-w-[360px] flex-col gap-2.5">
+        <DocumentViewer doc={selected} />
+
+        <FieldPanel
+          doc={selected}
+          hasNext={nextInQueue(selected?.id ?? null) !== null}
+          onSkip={() => setSelectedId(nextInQueue(selected?.id ?? null))}
+          onSaved={(updated, goNext) => {
+            const next = goNext ? nextInQueue(updated.id) : null;
+            upsertDoc(updated);
+            void refreshMetrics();
+            if (next) setSelectedId(next);
+          }}
+          onToast={showToast}
+        />
+      </main>
+
+      <div className="fixed right-5 bottom-5 z-50 flex max-w-[360px] flex-col gap-2.5" aria-live="polite">
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`animate-slidein shadow-toast border-l-4 bg-ink px-4 py-3 font-mono text-[11.5px] leading-relaxed text-sheet ${
-              toast.kind === 'ok' ? 'border-ok' : 'border-brand'
+            className={`animate-slidein rounded-lg border-l-4 bg-ink px-4 py-3 text-[13px] text-white shadow-lg ${
+              toast.kind === 'ok' ? 'border-ok' : 'border-bad'
             }`}
           >
             {toast.text}

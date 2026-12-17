@@ -1,34 +1,39 @@
 @import 'tailwindcss';
 
-/* docpipe — tokens da identidade "etiqueta de logística".
-   Fontes empacotadas no build (@fontsource): Barlow (linhagem DIN) + IBM Plex
-   Mono. As utilities do Tailwind nascem destes tokens (bg-paper, text-brand…). */
+/* docpipe — mesa de revisão. O documento fica ao lado dos campos extraídos,
+   e o que está com confiança baixa aparece em âmbar. As utilities do Tailwind
+   nascem destes tokens (bg-desk, text-accent, border-line…). */
 
 @theme {
-  --color-paper: #f5f3ee;
-  --color-sheet: #ffffff;
-  --color-ink: #1c1b18;
-  --color-muted: #7a766c;
-  --color-soft: #e4e1d8;
-  --color-edge: #cfccc2;
-  --color-brand: #e8590c;
-  --color-brand-soft: #fdf0e7;
-  --color-ok: #2e7d43;
-  --color-ok-soft: #eaf5ec;
+  --color-desk: #eef0f2;
+  --color-panel: #ffffff;
+  --color-sunk: #f7f8f9;
+  --color-ink: #15191e;
+  --color-muted: #555e69;
+  --color-line: #d9dde2;
+  --color-line-soft: #e4e7eb;
+  --color-bar: #15191e;
+  --color-bar-line: #39414c;
+  --color-bar-muted: #b9c0c9;
+  --color-accent: #0f6b63;
+  --color-accent-dark: #09463f;
+  --color-accent-soft: #e6f2f0;
+  --color-warn: #d98a1c;
+  --color-warn-ink: #7a4300;
+  --color-warn-soft: #fff8ec;
+  --color-ok: #146b45;
+  --color-ok-soft: #e8f4ee;
+  --color-bad: #b42318;
+  --color-bad-soft: #fdecea;
 
-  --font-din: 'Barlow', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
-
-  --shadow-tag: 3px 3px 0 rgb(28 27 24 / 0.08);
-  --shadow-tag-md: 4px 4px 0 rgb(28 27 24 / 0.14);
-  --shadow-tag-brand: 5px 5px 0 rgb(232 89 12 / 0.18);
-  --shadow-toast: 4px 4px 0 rgb(28 27 24 / 0.18);
 
   --animate-slidein: slidein 0.18s ease-out;
 
   @keyframes slidein {
     from {
-      transform: translateX(24px);
+      transform: translateY(8px);
       opacity: 0;
     }
   }
@@ -37,97 +42,78 @@
 @layer base {
   body {
     margin: 0;
-    background: var(--color-paper);
+    background: var(--color-desk);
     color: var(--color-ink);
-    font-family: var(--font-din);
+    font-family: var(--font-sans);
     font-size: 14px;
-    line-height: 1.6;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
 }
 
 @layer components {
-  /* botão waybill — estados demais pra inline */
   .btn {
-    cursor: pointer;
-    border: 1.5px solid var(--color-ink);
-    background: var(--color-sheet);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    background: var(--color-panel);
     color: var(--color-ink);
-    padding: 8px 16px;
-    font-family: var(--font-din);
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    transition: all 0.12s;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background 0.12s,
+      border-color 0.12s;
   }
   .btn:hover:not(:disabled) {
-    box-shadow: 3px 3px 0 rgb(28 27 24 / 0.2);
-    transform: translate(-1px, -1px);
-  }
-  .btn:active:not(:disabled) {
-    box-shadow: none;
-    transform: translate(1px, 1px);
+    border-color: var(--color-muted);
   }
   .btn:disabled {
     opacity: 0.5;
     cursor: default;
   }
-  .btn:focus-visible {
-    outline: 2px solid var(--color-brand);
-    outline-offset: 2px;
-  }
   .btn-primary {
-    background: var(--color-brand);
-    border-color: var(--color-brand);
+    border-color: var(--color-accent);
+    background: var(--color-accent);
     color: #fff;
   }
-
-  /* código de barras decorativo (sha256) */
-  .barcode {
-    height: 18px;
-    width: 110px;
-    flex: none;
-    background: repeating-linear-gradient(
-      90deg,
-      var(--color-ink) 0 2px,
-      transparent 2px 5px,
-      var(--color-ink) 5px 6px,
-      transparent 6px 8px,
-      var(--color-ink) 8px 12px,
-      transparent 12px 15px,
-      var(--color-ink) 15px 16px,
-      transparent 16px 21px
-    );
+  .btn-primary:hover:not(:disabled) {
+    border-color: var(--color-accent-dark);
+    background: var(--color-accent-dark);
   }
 
-  /* marcas de registro nos cantos da área de recebimento */
-  .reg::before,
-  .reg::after {
-    content: '';
-    position: absolute;
-    width: 16px;
-    height: 16px;
-    border: 2.5px solid var(--color-brand);
-    transition: all 0.15s ease;
+  .field-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9px 12px;
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    background: var(--color-panel);
+    color: var(--color-ink);
+    font: inherit;
+    font-size: 15px;
   }
-  .reg::before {
-    top: -2px;
-    left: -2px;
-    border-right: 0;
-    border-bottom: 0;
+  .field-input:focus {
+    outline: none;
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px var(--color-accent-soft);
   }
-  .reg::after {
-    bottom: -2px;
-    right: -2px;
-    border-left: 0;
-    border-top: 0;
+  .field-input.low {
+    border: 2px solid var(--color-warn);
+    background: var(--color-warn-soft);
   }
-  .reg:hover::before,
-  .reg:hover::after,
-  .reg.over::before,
-  .reg.over::after {
-    width: 22px;
-    height: 22px;
+  .field-input.invalid {
+    border: 2px solid var(--color-bad);
+    background: var(--color-bad-soft);
   }
 }

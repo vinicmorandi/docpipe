@@ -140,6 +140,21 @@ export class DocumentsService {
   }
 
   /**
+   * O arquivo original, para a mesa de revisão mostrar o documento ao lado
+   * dos campos extraídos. Lê do storage pela chave gravada no upload.
+   */
+  async getFile(
+    id: string,
+  ): Promise<{ body: Buffer; mimeType: string; fileName: string }> {
+    const document = await this.prisma.document.findUnique({ where: { id } });
+    if (!document) {
+      throw new NotFoundException(`Documento ${id} não encontrado`);
+    }
+    const body = await this.storage.get(document.storageKey);
+    return { body, mimeType: document.mimeType, fileName: document.fileName };
+  }
+
+  /**
    * Correção humana: valida contra o mesmo schema Zod da extração, guarda o
    * par original/corrigido e limpa o needs_review.
    */
