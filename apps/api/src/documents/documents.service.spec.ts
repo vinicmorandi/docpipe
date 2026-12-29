@@ -252,6 +252,28 @@ describe('DocumentsService', () => {
     });
   });
 
+  describe('getFile', () => {
+    it('lê o original do storage pela chave do upload', async () => {
+      const doc = makeDocument();
+      prisma.document.findUnique.mockResolvedValue(doc);
+      storage.get.mockResolvedValue(Buffer.from('%PDF'));
+
+      await expect(service.getFile(doc.id)).resolves.toEqual({
+        body: Buffer.from('%PDF'),
+        mimeType: 'application/pdf',
+        fileName: 'nota.pdf',
+      });
+      expect(storage.get).toHaveBeenCalledWith('abc/nota.pdf');
+    });
+
+    it('lança 404 sem tocar o storage quando não existe', async () => {
+      prisma.document.findUnique.mockResolvedValue(null);
+
+      await expect(service.getFile('nope')).rejects.toThrow(NotFoundException);
+      expect(storage.get).not.toHaveBeenCalled();
+    });
+  });
+
   describe('findById', () => {
     it('devolve o documento quando existe', async () => {
       const doc = makeDocument();

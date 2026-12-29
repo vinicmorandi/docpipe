@@ -139,6 +139,27 @@ describe('pipeline (e2e)', () => {
     expect(doc.needsReview).toBe(false);
   });
 
+  it('serve o arquivo original para a mesa de revisão', async () => {
+    const uploaded = await upload(`original-${runId}.pdf`);
+
+    const res = await http()
+      .get(`/documents/${uploaded.id}/file`)
+      .buffer(true)
+      .parse((stream, done) => {
+        const chunks: Buffer[] = [];
+        stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+        stream.on('end', () => done(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+
+    expect(res.headers['content-type']).toContain('application/pdf');
+    expect(res.headers['content-disposition']).toMatch(/^inline;/);
+    expect((res.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+
+    // não deixa o worker no meio deste volume quando a suíte fechar
+    await waitForCompletion(uploaded.id);
+  });
+
   it('confidence abaixo do limiar → DONE marcado para revisão, e a review limpa a flag', async () => {
     const uploaded = await upload(`recibo-ilegivel-${runId}.pdf`);
     const doc = await waitForCompletion(uploaded.id);

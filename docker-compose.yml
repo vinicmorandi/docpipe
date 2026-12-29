@@ -1,4 +1,4 @@
-# Infra local do docpipe. Sobe só as dependências (Postgres, RabbitMQ, MinIO).
+# Infra local do docpipe. Sobe só as dependências (Postgres, RabbitMQ, storage S3).
 # A API e o worker rodam localmente (pnpm start:dev / start:worker:dev) na v1.
 # `docker compose up -d` e pronto.
 
@@ -41,24 +41,30 @@ services:
       timeout: 5s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    container_name: docpipe-minio
+  storage:
+    # Storage S3-compatível. Era minio/minio, mas a MinIO tirou essa imagem do
+    # Docker Hub em set/2026. RustFS fala o mesmo protocolo S3, então a app segue
+    # usando o client `minio` e as variáveis MINIO_* sem mudança. Versão fixada
+    # para o CI não mudar sozinho.
+    image: rustfs/rustfs:1.0.7
+    container_name: docpipe-storage
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: docpipe
-      MINIO_ROOT_PASSWORD: docpipe123
+      RUSTFS_ACCESS_KEY: docpipe
+      RUSTFS_SECRET_KEY: docpipe123
+      RUSTFS_CONSOLE_ENABLE: 'true'
     ports:
       - '9000:9000' # API S3
-      - '9001:9001' # console (http://localhost:9001)
+      - '9001:9001' # console (http://localhost:9001/rustfs/console/)
     volumes:
-      - miniodata:/data
-    # Sem healthcheck: a imagem minio/minio (UBI micro) não traz curl/wget/mc,
-    # então qualquer teste embutido daria "unhealthy" falso. A app não usa
-    # depends_on aqui (roda local), então não faz falta na v1.
+      - storagedata:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-fs', 'http://localhost:9000/health']
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   pgdata:
   rabbitmqdata:
-  miniodata:
+  storagedata:

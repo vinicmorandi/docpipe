@@ -12,11 +12,14 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Res,
+  StreamableFile,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import {
   ApiBody,
   ApiConsumes,
@@ -122,6 +125,32 @@ export class DocumentsController {
   ): Promise<DocumentResponseDto> {
     const document = await this.documentsService.findById(id);
     return DocumentResponseDto.fromEntity(document);
+  }
+
+  @Get(':id/file')
+  @ApiOperation({
+    summary: 'Baixa o arquivo original',
+    description:
+      'Serve o PDF ou a imagem enviada, inline, para a mesa de revisão ' +
+      'mostrar o documento ao lado dos campos extraídos.',
+  })
+  @ApiOkResponse({ description: 'O arquivo, com o Content-Type do upload' })
+  @ApiNotFoundResponse({ description: 'Documento não encontrado' })
+  async file(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { body, mimeType, fileName } =
+      await this.documentsService.getFile(id);
+    res.set({
+      'Content-Type': mimeType,
+      // inline: o navegador mostra; o nome vai codificado (pode ter acento)
+      'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      // o conteúdo de um id nunca muda (idempotência por sha256)
+      'Cache-Control': 'private, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return new StreamableFile(body);
   }
 
   @Post(':id/review')

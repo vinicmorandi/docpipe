@@ -7,6 +7,7 @@ interface Props {
   busy?: boolean;
 }
 
+/** Envio de documento: clique ou arraste um arquivo para cá. */
 export function DropZone({ onFile, busy = false }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -19,15 +20,16 @@ export function DropZone({ onFile, busy = false }: Props) {
     if (file) onFile(file);
   };
 
-  const state = busy
-    ? 'animate-pulse cursor-progress border-solid border-brand text-ink'
-    : over
-      ? 'over -translate-x-0.5 -translate-y-0.5 border-brand text-ink shadow-tag-brand'
-      : 'hover:-translate-x-0.5 hover:-translate-y-0.5 hover:border-brand hover:text-ink hover:shadow-tag-brand';
-
   return (
-    <div
-      className={`reg shadow-tag relative mb-11 cursor-pointer border-[1.5px] border-dashed border-edge bg-sheet px-6 py-11 text-center text-xs font-bold tracking-[0.18em] uppercase text-muted transition-all duration-150 ${state}`}
+    <button
+      type="button"
+      className={`flex w-full cursor-pointer flex-col items-center gap-1 rounded-[10px] border border-dashed px-4 py-4 text-center transition-colors ${
+        busy
+          ? 'cursor-progress border-accent bg-accent-soft text-accent'
+          : over
+            ? 'border-accent bg-accent-soft text-ink'
+            : 'border-line bg-panel text-muted hover:border-accent hover:text-ink'
+      }`}
       onClick={() => !busy && inputRef.current?.click()}
       onDragOver={(e) => {
         e.preventDefault();
@@ -35,18 +37,15 @@ export function DropZone({ onFile, busy = false }: Props) {
       }}
       onDragLeave={() => setOver(false)}
       onDrop={handleDrop}
+      disabled={busy}
+      aria-busy={busy}
     >
-      {busy ? (
-        <>Enviando volume…</>
-      ) : (
-        <>
-          Área de recebimento — solte o volume aqui ou{' '}
-          <strong className="text-brand">escolha um arquivo</strong>
-          <small className="mt-2 block font-mono text-[10.5px] font-normal tracking-normal normal-case text-muted">
-            pdf · jpeg · png · webp — até 10 MB
-          </small>
-        </>
-      )}
+      <span className="text-sm font-semibold text-ink">
+        {busy ? 'Enviando…' : 'Enviar documento'}
+      </span>
+      <span className="text-xs">
+        Arraste aqui ou clique · PDF, JPEG, PNG ou WebP até 10 MB
+      </span>
       <input
         ref={inputRef}
         type="file"
@@ -58,6 +57,6 @@ export function DropZone({ onFile, busy = false }: Props) {
           e.target.value = '';
         }}
       />
-    </div>
+    </button>
   );
 }
